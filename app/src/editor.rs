@@ -845,9 +845,10 @@ impl Editor {
 
     fn render_preview(&mut self, ctx: &egui::Context) {
         let style = self.effective_style();
+        // a playing video brings a new picture to turn with every frame
+        self.tilted = style.tilted(&self.src);
         if self.style_dirty || self.backdrop.is_none() {
             let l = style.layout((self.src.w, self.src.h));
-            self.tilted = style.tilted(&self.src);
             let bd = style.backdrop(
                 &l,
                 Some(self.tilted.as_ref().unwrap_or(&self.src)),
@@ -1238,15 +1239,13 @@ impl Editor {
             }
             changed |= slider_row(ui, "Shadow", &mut self.style.shadow, 100, "");
         });
-        if !self.is_video() {
-            card(ui, |ui| {
-                section_title(ui, "TILT");
-                let t = &mut self.style.tilt;
-                changed |= signed_slider_row(ui, "Turn", &mut t.yaw, crate::tilt::MAX_YAW);
-                changed |= signed_slider_row(ui, "Lean", &mut t.pitch, crate::tilt::MAX_PITCH);
-                changed |= signed_slider_row(ui, "Roll", &mut t.roll, crate::tilt::MAX_ROLL);
-            });
-        }
+        card(ui, |ui| {
+            section_title(ui, "TILT");
+            let t = &mut self.style.tilt;
+            changed |= signed_slider_row(ui, "Turn", &mut t.yaw, crate::tilt::MAX_YAW);
+            changed |= signed_slider_row(ui, "Lean", &mut t.pitch, crate::tilt::MAX_PITCH);
+            changed |= signed_slider_row(ui, "Roll", &mut t.roll, crate::tilt::MAX_ROLL);
+        });
         card(ui, |ui| {
             section_title(ui, "ASPECT RATIO");
             ui.horizontal(|ui| {
