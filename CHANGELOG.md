@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.0
+
+### Minor Changes
+
+- [#178](https://github.com/davidamunga/handset/pull/178) [`879a0c8`](https://github.com/davidamunga/handset/commit/879a0c8081325a35c992d426a1dca873af711519) - The editor can tilt recordings, not only pictures. Turn, Lean and Roll now show for videos, the preview turns every frame as it plays, and the export turns the video to match.
+
 ## 0.16.0
 
 ### Minor Changes
