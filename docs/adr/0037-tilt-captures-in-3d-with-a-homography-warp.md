@@ -22,8 +22,10 @@ edges are smooth).
 - The corners are rounded **before** the warp, and `Style::layout` reports a radius of 0 for a tilted style so
   the rectangle mask does not cut into the turned shape.
 - The warped picture is the silhouette for the shadow, so the shadow follows the tilt.
-- It applies to **pictures only** (`Style::compose`, the editor preview). `restyle::video_style` drops the tilt,
-  and the editor hides the sliders for recordings.
+- It applies to pictures (`Style::compose`) and recordings. For a recording the editor preview warps every
+  frame, and the export has ffmpeg's `perspective` filter turn the frames with the same `Tilt::corners`; the
+  warped outline (the phone's matte, or a rounded rectangle) is the hole in the backdrop and the shadow's
+  shape, so the black ffmpeg leaves outside the corners is covered.
 
 ### The live window
 

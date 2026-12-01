@@ -5,7 +5,6 @@
 //! backdrop picture that has a hole cut in it for the capture (see `Style::punch_hole`).
 
 use crate::style::{Background, DARK, Img, Style};
-use crate::tilt::Tilt;
 use crate::trim::Trim;
 use std::io::{BufReader, BufWriter};
 use std::path::{Path, PathBuf};
@@ -213,8 +212,8 @@ fn parse_size(banner: &str) -> Option<(u32, u32)> {
 /// A video cannot be transparent: styled with no background it sits on a dark colour.
 pub fn video_style(style: &Style) -> Style {
     match style.background {
-        Background::None => Style { background: Background::Color(DARK), tilt: Tilt::default(), ..style.clone() },
-        _ => Style { tilt: Tilt::default(), ..style.clone() },
+        Background::None => Style { background: Background::Color(DARK), ..style.clone() },
+        _ => style.clone(),
     }
 }
 
@@ -248,22 +247,45 @@ fn style_video(
     let info = probe(input)?;
     let size = info.size;
     let matte = load_matte(input, size);
-    let style = &video_style(style);
-    let mut layout = style.layout(size);
+    let mut style = video_style(style);
     if matte.is_some() {
         // the phone's own outline is the shape: no rounded rectangle on top of it
+        style.radius = 0;
+    }
+    let style = &style;
+    let mut layout = style.layout(size);
+    if matte.is_some() {
         layout.radius = 0.0;
     }
-    let mut backdrop = style.backdrop(&layout, matte.as_ref(), image);
-    style.punch_hole(&mut backdrop, &layout, matte.as_ref());
+    // a turned recording: ffmpeg warps the frames, and the same turn of the outline (the phone's matte,
+    // or a rounded rectangle) is the hole in the backdrop and the shadow's shape
+    let outline = if style.tilt.is_flat() {
+        matte
+    } else {
+        let flat =
+            matte.unwrap_or_else(|| Img { w: size.0, h: size.1, rgba: vec![255; (size.0 * size.1 * 4) as usize] });
+        style.tilted(&flat)
+    };
+    let mut backdrop = style.backdrop(&layout, outline.as_ref(), image);
+    style.punch_hole(&mut backdrop, &layout, outline.as_ref());
     let bd_path = scratch("png");
     write_png(&bd_path, &Img { w: layout.out.0, h: layout.out.1, rgba: backdrop })?;
 
     let gif = ext(out) == "gif";
     let (ow, oh) = layout.out;
     // the capture goes onto a canvas of the output size; the backdrop, with its hole, goes over that
+    let turn = if style.tilt.is_flat() {
+        String::new()
+    } else {
+        // the corners land where the editor's preview puts them; outside them the backdrop covers the black
+        let [tl, tr, br, bl] = style.tilt.corners(size.0 as f32, size.1 as f32);
+        format!(
+            "perspective=x0={:.2}:y0={:.2}:x1={:.2}:y1={:.2}:x2={:.2}:y2={:.2}:x3={:.2}:y3={:.2}:sense=destination:interpolation=linear,",
+            tl.0, tl.1, tr.0, tr.1, bl.0, bl.1, br.0, br.1
+        )
+    };
     let mut graph = format!(
-        "[0:v]format=rgba,pad={ow}:{oh}:{}:{}:color=black[v];[v][1:v]overlay=format=auto:shortest=1",
+        "[0:v]{turn}format=rgba,pad={ow}:{oh}:{}:{}:color=black[v];[v][1:v]overlay=format=auto:shortest=1",
         layout.x, layout.y
     );
     if gif {
@@ -566,6 +588,58 @@ mod tests {
         let outside = at(10, 120);
         assert!(outside[0] > 180 && outside[1] < 40, "outside the matte shows the background: {outside:?}");
         assert_ne!(at(150, 120), outside, "inside the matte shows the video");
+    }
+
+    #[test]
+    fn a_tilted_recording_leaves_background_in_its_corners() {
+        if !ffmpeg_present() {
+            return;
+        }
+        let dir = temp_dir("video-tilt");
+        let src = dir.join("clip.mp4");
+        assert!(
+            crate::tools::command(crate::tools::find("ffmpeg"))
+                .args([
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc=size=160x240:rate=10:duration=1"
+                ])
+                .args(["-pix_fmt", "yuv420p"])
+                .arg(&src)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let style = Style {
+            background: Background::Color([200, 0, 0]),
+            shadow: 0,
+            radius: 0,
+            tilt: crate::tilt::Tilt { yaw: -40, pitch: 0, roll: 0 },
+            ..Style::default()
+        };
+        let out = export(&src, &style).unwrap();
+        let png = dir.join("frame.png");
+        assert!(
+            crate::tools::command(crate::tools::find("ffmpeg"))
+                .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+                .arg(&out)
+                .args(["-frames:v", "1"])
+                .arg(&png)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let f = read_png(&png).unwrap();
+        let l = style.layout((160, 240));
+        let at = |x: u32, y: u32| f.rgba[(((l.y + y) * f.w + l.x + x) * 4) as usize..][..3].to_vec();
+        let corner = at(2, 2).iter().map(|&v| v as i32).collect::<Vec<_>>();
+        assert!(corner[0] > 180 && corner[1] < 40, "a turned corner shows the background: {corner:?}");
+        assert_ne!(at(80, 120), at(2, 2), "the middle still shows the video");
     }
 
     #[test]
