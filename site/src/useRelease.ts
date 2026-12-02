@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { REPO, RELEASES } from './links'
 
 export type Download = { url: string; size: string }
@@ -7,6 +7,8 @@ export type LinuxArch = 'x86_64' | 'aarch64'
 export type Downloads = { total: number; mac: number; windows: number; linux: number }
 export type Release = {
   version: string
+  date?: string
+  stars?: number
   page: string
   downloads: Downloads
   mac?: Download
@@ -17,7 +19,7 @@ export type Release = {
 const mb = (bytes: number) => `${(bytes / 1_048_576).toFixed(0)} MB`
 
 type Asset = { name: string; size: number; browser_download_url: string; download_count: number }
-type GithubRelease = { tag_name: string; html_url: string; prerelease: boolean; draft: boolean; assets: Asset[] }
+type GithubRelease = { tag_name: string; published_at?: string; html_url: string; prerelease: boolean; draft: boolean; assets: Asset[] }
 
 function countDownloads(releases: GithubRelease[]): Downloads {
   const d = { total: 0, mac: 0, windows: 0, linux: 0 }
@@ -34,6 +36,7 @@ function countDownloads(releases: GithubRelease[]): Downloads {
  * Null until it arrives, or if it cannot. */
 export function useRelease(): Release | null {
   const [release, setRelease] = useState<Release | null>(null)
+  const [stars, setStars] = useState<number>()
   useEffect(() => {
     const ctl = new AbortController()
     fetch(`https://api.github.com/repos/${REPO.split('github.com/')[1]}/releases?per_page=100`, { signal: ctl.signal })
@@ -48,6 +51,7 @@ export function useRelease(): Release | null {
         }
         setRelease({
           version: j.tag_name.replace(/^v/, ''),
+          date: j.published_at,
           page: j.html_url || RELEASES,
           downloads: countDownloads(published),
           mac: pick('-macos.zip'),
@@ -56,9 +60,14 @@ export function useRelease(): Release | null {
         })
       })
       .catch(() => {})
+    // the star count is a nicety: if it fails, the line just leaves it out
+    fetch(`https://api.github.com/repos/${REPO.split('github.com/')[1]}`, { signal: ctl.signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then((repo: { stargazers_count?: number }) => typeof repo.stargazers_count === 'number' && setStars(repo.stargazers_count))
+      .catch(() => {})
     return () => ctl.abort()
   }, [])
-  return release
+  return useMemo(() => (release ? { ...release, stars } : null), [release, stars])
 }
 
 export type Platform = 'mac' | 'windows' | 'linux' | 'other'

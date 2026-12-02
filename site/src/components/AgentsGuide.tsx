@@ -23,7 +23,7 @@ export function AgentsGuide() {
     <article className="mx-auto max-w-6xl 2xl:max-w-7xl px-5 pb-24 pt-10 sm:px-8 md:pt-16">
       <header className="grid items-center gap-10 md:grid-cols-12">
         <div className="md:col-span-7">
-          <p className="label inline-block rounded-full bg-marker px-3 py-1">Guide</p>
+          <p className="label inline-block rounded-lg border border-line bg-paper-2 px-2 py-0.5">Guide</p>
           <h1 className="display mt-5 text-[clamp(2.4rem,6vw,4.4rem)]">
             Let AI agents use your <span className="hl">Android phone</span>
           </h1>
@@ -47,7 +47,7 @@ export function AgentsGuide() {
           </ul>
         </div>
         <div className="md:col-span-5">
-          <div className="rounded-[2rem] bg-ink px-6 py-8">
+          <div className="rounded-xl bg-ink px-6 py-8">
             <img
               src="/shared/mirroring.png"
               alt="An Android phone shown in Handset inside a device frame, with its toolbar beside it: the phone an AI agent reads and taps"
@@ -64,7 +64,7 @@ export function AgentsGuide() {
         <ul className="mt-3 flex flex-wrap gap-2">
           {agents.map((a) => (
             <li key={a.id}>
-              <a href={`#${a.id}`} className="inline-block rounded-full border-[1.5px] border-line bg-card px-4 py-1.5 text-[0.95rem] hover:border-ink hover:bg-marker">
+              <a href={`#${a.id}`} className="inline-block rounded-lg border border-line bg-card px-4 py-1.5 text-[0.95rem] hover:border-ink hover:text-ios">
                 {a.text}
               </a>
             </li>

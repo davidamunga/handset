@@ -1,100 +1,92 @@
-import { useState } from 'react'
-import { RELEASES, REPO } from '../links'
+import { CopyBlock } from '../components/CopyBlock'
+import { BREW, RELEASES, REPO, SCOOP } from '../links'
 import { useReleaseInfo } from '../release'
 import type { Release } from '../useRelease'
 
 type Os = 'mac' | 'windows' | 'linux'
-const SYSTEMS: { os: Os; word: string }[] = [
-  { os: 'mac', word: 'Mac' },
-  { os: 'windows', word: 'PC' },
-  { os: 'linux', word: 'Linux PC' },
-]
-const DEVICES = ['phone', 'Pixel', 'Galaxy', 'foldable']
-
-const img = (name: string) => `/shared/${name}`
-
-/** A highlighted word that changes to the next one when you tap it. */
-function Swap({ words, i, next, label }: { words: string[]; i: number; next: () => void; label: string }) {
-  return (
-    <button type="button" className="hl" onClick={next} aria-label={`${label}: ${words[i]}. Tap to change.`}>
-      {words[i]}
-    </button>
-  )
-}
-
-/** A small round label stuck on a picture. */
-function Chip({ children, className = '' }: { children: string; className?: string }) {
-  return <span className={`label absolute z-20 rounded-full bg-marker px-3 py-1.5 text-ink ${className}`}>{children}</span>
-}
 
 export function Hero() {
   const { release, platform } = useReleaseInfo()
-  const [sys, setSys] = useState(() => Math.max(0, SYSTEMS.findIndex((s) => s.os === platform)))
-  const [dev, setDev] = useState(0)
-  const cycle = (n: number, set: (f: (v: number) => number) => void) => () => set((v) => (v + 1) % n)
-  const primary = primaryDownload(release, SYSTEMS[sys].os)
+  const os: Os = platform === 'windows' ? 'windows' : platform === 'linux' ? 'linux' : 'mac'
+  const primary = primaryDownload(release, os)
+  const install = os === 'windows' ? { label: 'Scoop', text: SCOOP } : { label: 'Homebrew', text: BREW }
   return (
-    <section className="mx-auto grid max-w-6xl 2xl:max-w-7xl items-center gap-8 px-5 pb-12 pt-2 sm:px-8 lg:grid-cols-[0.8fr_1.2fr] lg:gap-4 lg:pb-16">
-      <div className="@container text-center lg:text-left">
-        {/* sized to its column, one unbroken line each, so a longer swapped word never wraps its pill */}
-        <h1 className="display rise whitespace-nowrap" style={{ fontSize: 'clamp(1.9rem, 10cqw, 4.8rem)' }}>
-          Your <Swap words={DEVICES} i={dev} next={cycle(DEVICES.length, setDev)} label="Device" />
-          <br />
-          on your <span className="whitespace-nowrap"><Swap words={SYSTEMS.map((s) => s.word)} i={sys} next={cycle(SYSTEMS.length, setSys)} label="Computer" />.</span>
+    <section className="wrap grid grid-cols-1 items-center gap-10 pb-[var(--space-block)] pt-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16 lg:pt-16">
+      <div className="min-w-0">
+        <p className="label rise inline-flex items-center gap-2 rounded-lg border border-line bg-card px-2.5 py-1 text-ink-2">
+          <span className="size-1.5 rounded-full bg-android-deep" aria-hidden="true" />
+          Open source · Apache-2.0
+        </p>
+        <h1 className="display rise mt-5 text-[clamp(2rem,6.4vw,3.75rem)]" style={{ ['--i' as string]: 1 }}>
+          Mirror and control your Android phone from your desktop.
         </h1>
-        <div className="rise mt-7 flex flex-wrap justify-center gap-3 lg:justify-start" style={{ ['--i' as string]: 1 }}>
-          <a href={primary.url} className="btn text-lg">
+        <p className="rise mt-5 max-w-xl text-lg text-ink-2" style={{ ['--i' as string]: 2 }}>
+          Handset is a native app that speaks the scrcpy protocol. Click to touch, type on your keyboard, capture
+          screenshots and recordings in a real device frame, and share the screen with a link. No account, no
+          telemetry.
+        </p>
+        <div className="rise mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center" style={{ ['--i' as string]: 3 }}>
+          <a href={primary.url} className="btn btn-green w-full sm:w-auto">
             {primary.label}
           </a>
-          <a href={REPO} className="btn btn-light text-lg">
-            GitHub
+          <a href={REPO} className="btn btn-light w-full sm:w-auto">
+            View on GitHub
+          </a>
+          <a href="#download" className="inline-flex items-center justify-center px-1 py-2 text-[0.95rem] text-ink-2 underline underline-offset-4 hover:text-ios">
+            Other systems
           </a>
         </div>
-        <p className="label rise mt-6 text-fade" style={{ ['--i' as string]: 2 }}>
-          Free · open source
+        <Proof release={release} />
+        <div className="rise mt-6 max-w-xl" style={{ ['--i' as string]: 4 }}>
+          <p className="label text-ink-2">Or with {install.label}</p>
+          <CopyBlock text={install.text} />
+        </div>
+        <p className="label rise mt-5 text-ink-2" style={{ ['--i' as string]: 5 }}>
+          macOS 12+ · Windows 10 and 11 · Linux (experimental) · iPhone view only on macOS
         </p>
       </div>
 
-      {/* the app itself: the phone in its frame, with the style editor and the share page behind it */}
-      <div className="relative mx-auto aspect-[1.3] w-full max-w-[46rem] 2xl:max-w-[52rem]">
-        <figure className="rise absolute left-0 top-[4%] w-[47%] -rotate-3" style={{ ['--i' as string]: 3 }}>
-          <img
-            src={img('editor.png')}
-            alt="The Handset style editor: presets, background and layout controls beside a live preview"
-            width={1280}
-            height={933}
-            className="card w-full"
-          />
-          <Chip className="-bottom-3 left-4">Style</Chip>
-        </figure>
-        <figure className="rise absolute bottom-[3%] right-0 w-[45%] rotate-2" style={{ ['--i' as string]: 4 }}>
-          <img
-            src={img('share-page.png')}
-            alt="The page Share shows in a browser: the phone in its frame with its keys beside it"
-            width={1440}
-            height={900}
-            className="card w-full"
-          />
-          <Chip className="-top-3 right-4">Share</Chip>
-        </figure>
-        <figure className="rise absolute inset-y-0 left-1/2 z-10 aspect-[880/1550] h-full -translate-x-1/2" style={{ ['--i' as string]: 2 }}>
-          <img
-            src={img('mirroring.png')}
-            alt="Handset mirroring an Android phone inside a device frame, with its toolbar beside it"
-            width={880}
-            height={1550}
-            className="h-full w-full"
-          />
-          <Chip className="left-0 top-[8%]">Mirror</Chip>
-        </figure>
-      </div>
+      <figure className="rise min-w-0 rounded-xl border border-line bg-paper-2 px-6 pt-8" style={{ ['--i' as string]: 3 }}>
+        <img
+          src="/shared/mirroring.png"
+          alt="Handset mirroring an Android phone inside a device frame, with its toolbar beside it"
+          width={880}
+          height={1550}
+          className="mx-auto h-[min(34rem,60svh)] w-auto max-w-full"
+        />
+      </figure>
     </section>
+  )
+}
+
+const nf = (n: number) => n.toLocaleString('en-US')
+
+/** Facts that show the project is alive: the release, when it came out, how often it is downloaded, its stars. */
+function Proof({ release }: { release: Release | null }) {
+  if (!release) return null
+  const date = release.date ? new Date(release.date).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : null
+  const items: [string, string][] = [
+    ['Latest', `v${release.version}${date ? `, ${date}` : ''}`],
+    ...(release.downloads.total > 0 ? [['Downloads', nf(release.downloads.total)] as [string, string]] : []),
+    ...(release.stars ? [['GitHub stars', nf(release.stars)] as [string, string]] : []),
+    ['Licence', 'Apache-2.0'],
+  ]
+  return (
+    <dl className="rise mt-8 grid max-w-xl grid-cols-2 gap-x-8 gap-y-4 border-t border-line pt-5 sm:grid-cols-4" style={{ ['--i' as string]: 3 }}>
+      {items.map(([k, v]) => (
+        <div key={k}>
+          <dt className="label text-ink-2">{k}</dt>
+          <dd className="font-medium tabular-nums">{v}</dd>
+        </div>
+      ))}
+    </dl>
   )
 }
 
 function primaryDownload(release: Release | null, os: Os): { label: string; url: string } {
   const fall = release?.page ?? RELEASES
-  if (os === 'windows') return { label: 'Download for Windows', url: release?.windows?.url ?? fall }
-  if (os === 'mac') return { label: 'Download for macOS', url: release?.mac?.url ?? fall }
-  return { label: 'Get it for Linux', url: '#download' }
+  const v = release ? ` v${release.version}` : ''
+  if (os === 'windows') return { label: `Download for Windows${v}`, url: release?.windows?.url ?? fall }
+  if (os === 'mac') return { label: `Download for macOS${v}`, url: release?.mac?.url ?? fall }
+  return { label: 'Get it for Linux (experimental)', url: '#download' }
 }

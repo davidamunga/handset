@@ -2,12 +2,12 @@ import { AUTHOR, REPO } from '../links'
 
 export function About() {
   return (
-    <section id="about" className="mx-auto max-w-6xl 2xl:max-w-7xl px-5 py-16 sm:px-8 md:py-24">
-      <div className="grid gap-10 md:grid-cols-12">
-        <h2 className="display h2 md:col-span-5">
+    <section id="about" className="wrap section-y">
+      <div className="grid gap-10 lg:grid-cols-12">
+        <h2 className="display h2 lg:col-span-5">
           Open source, built on scrcpy
         </h2>
-        <div className="space-y-5 text-ink-2 md:col-span-7">
+        <div className="space-y-5 text-ink-2 lg:col-span-7">
           <p>
             Handset is made by{' '}
             <a className="font-medium text-ink underline underline-offset-4" href={AUTHOR.url}>
@@ -37,16 +37,16 @@ export function About() {
           </p>
           <p>
             The page is set in{' '}
-            <a className="font-medium text-ink underline underline-offset-4" href="https://allo.joshpuckett.me">
-              Allo
+            <a className="font-medium text-ink underline underline-offset-4" href="https://rsms.me/inter/">
+              Inter
             </a>{' '}
-            by Josh Puckett, which grew from Inter by Rasmus Andersson and the Inter Project Authors, and code in{' '}
+            by Rasmus Andersson and the Inter Project Authors, and code in{' '}
             <a className="font-medium text-ink underline underline-offset-4" href="https://github.com/evilmartians/mono">
               Martian Mono
             </a>{' '}
             by the Martian Mono Project Authors. Both are free under the SIL Open Font License 1.1;{' '}
-            <a className="font-medium text-ink underline underline-offset-4" href="/fonts/Allo-OFL.txt">
-              Allo&apos;s licence
+            <a className="font-medium text-ink underline underline-offset-4" href="/fonts/Inter-OFL.txt">
+              Inter&apos;s licence
             </a>{' '}
             is here.
           </p>

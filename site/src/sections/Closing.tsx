@@ -4,19 +4,19 @@ import { REPO } from '../links'
 /** The last call: a dark card with the one thing to do. */
 export function Closing() {
   return (
-    <section className="mx-auto max-w-6xl 2xl:max-w-7xl px-5 pb-16 sm:px-8 md:pb-24">
-      <div className="rounded-[2rem] bg-ink px-6 py-14 text-center text-paper sm:px-12 md:py-20">
-        <h2 className="display text-[clamp(2.2rem,6vw,4.2rem)]">
-          Plug in <span className="text-marker">your phone.</span>
+    <section className="wrap pb-[var(--space-section)]">
+      <div className="rounded-xl bg-ink px-6 py-12 text-center text-paper sm:px-12 md:py-16">
+        <h2 className="display text-[clamp(2rem,4.6vw,3rem)]">
+          Plug in your phone.
         </h2>
         <p className="mx-auto mt-5 max-w-lg text-stage-text">
           Handset finds it and the steps update as you go. No cable? Pair over Wi-Fi with a QR code.
         </p>
         <div className="mt-8 flex flex-wrap justify-center gap-3">
-          <a href="#download" className="btn btn-green text-lg">
+          <a href="#download" className="btn btn-green">
             Download Handset
           </a>
-          <a href={REPO} className="btn border-stage-line bg-transparent text-lg text-paper">
+          <a href={REPO} className="btn border-stage-line bg-transparent text-paper hover:bg-stage-2">
             View on GitHub
           </a>
         </div>
@@ -53,9 +53,9 @@ export function FloatingDownload() {
   }, [])
   if (!show) return null
   return (
-    <a href="#download" className="btn fixed bottom-5 right-5 z-40 !gap-3 !py-3 pl-5 pr-2.5">
+    <a href="#download" className="btn fixed bottom-5 right-5 z-40 hidden md:inline-flex !gap-3 !py-3 pl-5 pr-2.5">
       Download
-      <span className="grid size-7 place-items-center rounded-full bg-marker text-ink" aria-hidden="true">
+      <span className="grid size-7 place-items-center rounded-lg bg-paper-2 text-ink" aria-hidden="true">
         &darr;
       </span>
     </a>

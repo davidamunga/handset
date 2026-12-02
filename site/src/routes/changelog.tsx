@@ -42,7 +42,7 @@ function Changelog() {
               </a>
             </h2>
           ),
-          h3: ({ children }) => <h3 className="label mt-6 inline-block rounded-full bg-marker px-3 py-1">{children}</h3>,
+          h3: ({ children }) => <h3 className="label mt-6 inline-block rounded-lg bg-paper-2 px-3 py-1">{children}</h3>,
           a: ({ href, children }) => (
             <a href={href} rel={href?.startsWith('http') ? 'noreferrer' : undefined}>
               {children}

@@ -30,5 +30,11 @@ that includes `handset mcp`. See [ADR 0049](../docs/adr/0049-set-the-site-in-all
 
 ## Fonts
 
-The page is set in Allo (`allo-font`, the `friendly` cut, SIL Open Font License; the licence is served at
-`/fonts/Allo-OFL.txt`) and code in Martian Mono. Both are served from the site itself.
+The page is set in Inter (`@fontsource-variable/inter`, SIL Open Font License; the licence is served at
+`/fonts/Inter-OFL.txt`) and code in Martian Mono. Both are served from the site itself. See
+[ADR 0050](../docs/adr/0050-set-the-site-in-inter-and-make-it-plain.md).
+
+## The Open Graph picture
+
+`og.html` is its source. Run `npm run dev`, open `/og.html`, capture the `#card` element at 1200 x 630 and save it
+as `docs/images/og/og-product.png`.
