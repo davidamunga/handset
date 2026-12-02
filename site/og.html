@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- Source of the Open Graph picture (1200 x 630). Not part of the site build: run `npm run dev`, open /og.html,
+     capture the #card element at 1200 x 630 and save it as docs/images/og/og-product.png. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Handset Open Graph picture</title>
+    <style>
+      @font-face {
+        font-family: 'Inter';
+        src: url('/node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2');
+        font-weight: 100 900;
+      }
+      :root {
+        --paper: oklch(0.992 0.002 250);
+        --paper-2: oklch(0.968 0.004 250);
+        --ink: oklch(0.2 0.015 260);
+        --ink-2: oklch(0.44 0.015 260);
+        --line: oklch(0.91 0.006 255);
+        --blue: oklch(0.55 0.2 258);
+      }
+      * { box-sizing: border-box; margin: 0; }
+      body { background: #888; }
+      #card { position: relative; width: 1200px; height: 630px; overflow: hidden; background: var(--paper); color: var(--ink); font-family: 'Inter', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+      .panel { position: absolute; right: 64px; top: 64px; width: 400px; height: 502px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper-2); overflow: hidden; }
+      .phone { position: absolute; left: 50%; top: 40px; height: 520px; aspect-ratio: 740 / 1550; transform: translateX(-50%); overflow: hidden; }
+      .phone img { height: 100%; max-width: none; width: calc(880 / 740 * 100%); display: block; }
+      .brand { position: absolute; left: 72px; top: 64px; display: flex; align-items: center; gap: 12px; font-size: 30px; font-weight: 650; letter-spacing: -0.02em; }
+      .brand img { width: 44px; height: 44px; }
+      .tag { position: absolute; left: 72px; top: 150px; font-size: 18px; font-weight: 500; color: var(--ink-2); border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 6px 12px; }
+      h1 { position: absolute; left: 72px; top: 204px; width: 640px; font-size: 62px; font-weight: 650; line-height: 1.07; letter-spacing: -0.035em; }
+      .sub { position: absolute; left: 72px; top: 424px; width: 560px; font-size: 24px; line-height: 1.45; color: var(--ink-2); }
+      .foot { position: absolute; left: 72px; bottom: 56px; display: flex; gap: 14px; align-items: center; font-size: 20px; font-weight: 500; }
+      .foot b { font-weight: 600; color: #fff; background: var(--blue); border-radius: 8px; padding: 9px 16px; }
+      .foot span { color: var(--ink-2); }
+    </style>
+  </head>
+  <body>
+    <div id="card">
+      <div class="brand"><img src="/shared/mark.svg" alt="" />Handset</div>
+      <div class="tag">Open source · Apache-2.0</div>
+      <h1>Mirror and control your Android phone from your desktop.</h1>
+      <p class="sub">Capture it in a real device frame, share it with a link, or let an AI agent use it.</p>
+      <div class="foot"><b>handsetapp.com</b><span>macOS · Windows · Linux</span></div>
+      <div class="panel"><div class="phone"><img src="/shared/mirroring.png" alt="" /></div></div>
+    </div>
+  </body>
+</html>

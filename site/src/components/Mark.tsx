@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef } from 'react'
 
 /** The Handset mark: a phone with two eyes in front of an Android-green and an iOS-blue echo. The eyes follow the pointer. */
-export function Mark({ className = '', follow = true }: { className?: string; follow?: boolean }) {
+export function Mark({ className = '', follow = false }: { className?: string; follow?: boolean }) {
   const svg = useRef<SVGSVGElement>(null)
   const eyes = useRef<SVGGElement>(null)
   const id = useId()

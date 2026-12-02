@@ -2,12 +2,12 @@ import { Link } from '@tanstack/react-router'
 import { Mark } from './Mark'
 import { AUTHOR, REPO } from '../links'
 
-const link = 'label hover:text-marker'
+const link = 'label hover:text-paper'
 
 export function Footer() {
   return (
     <footer className="bg-stage text-stage-text">
-      <div className="mx-auto max-w-6xl 2xl:max-w-7xl px-5 py-12 sm:px-8">
+      <div className="wrap py-12">
         <div className="flex flex-wrap items-center justify-between gap-6">
           <div className="display flex items-center gap-2.5 text-2xl text-paper">
             <Mark className="size-10" />
@@ -27,7 +27,7 @@ export function Footer() {
           </nav>
         </div>
         <p className="mt-8 max-w-3xl border-t border-stage-line pt-6 text-sm leading-relaxed">
-          © 2026 <a className="underline underline-offset-4 hover:text-marker" href={AUTHOR.url}>{AUTHOR.name}</a> (<a className="underline underline-offset-4 hover:text-marker" href={AUTHOR.social}>{AUTHOR.handle}</a>). Handset is Apache-2.0 licensed. scrcpy is © Genymobile and Romain Vimont. Android is a
+          © 2026 <a className="underline underline-offset-4 hover:text-paper" href={AUTHOR.url}>{AUTHOR.name}</a> (<a className="underline underline-offset-4 hover:text-paper" href={AUTHOR.social}>{AUTHOR.handle}</a>). Handset is Apache-2.0 licensed. scrcpy is © Genymobile and Romain Vimont. Android is a
           trademark of Google LLC. iPhone, iPad and macOS are trademarks of Apple Inc. Windows is a trademark of
           Microsoft. Linux is the registered trademark of Linus Torvalds. They are named here only to say what Handset works with, and none of those companies is affiliated
           with Handset.

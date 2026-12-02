@@ -30,14 +30,23 @@ const items: { q: string; a: string; more?: { to: string; label: string } }[] = 
 
 export function HomeFaq() {
   return (
-    <section className="mx-auto max-w-3xl px-5 py-12 sm:px-8 md:py-20">
-      <h2 className="display h2 text-center">Questions</h2>
-      <div className="mt-8 space-y-3">
+    <section className="wrap section-y grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-14">
+      <div className="lg:col-span-4">
+        <h2 className="display h2">Questions</h2>
+        <p className="mt-4 text-ink-2">
+          More fixes, like Wi-Fi pairing, are in the{' '}
+          <Link to="/faq" className="font-medium text-ink underline underline-offset-4 hover:text-ios">
+            full FAQ
+          </Link>
+          .
+        </p>
+      </div>
+      <div className="min-w-0 space-y-3 lg:col-span-8">
         {items.map((it) => (
-          <details key={it.q} className="group rounded-2xl border-[1.5px] border-line bg-card px-5 py-4 open:border-ink">
+          <details key={it.q} className="group rounded-lg border border-line bg-card px-5 py-4 open:border-ink">
             <summary className="display flex cursor-pointer list-none items-center justify-between gap-4 text-lg !tracking-[-0.01em] [&::-webkit-details-marker]:hidden">
               {it.q}
-              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-paper-2 text-xl leading-none transition-transform group-open:rotate-45" aria-hidden="true">
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-paper-2 text-xl leading-none transition-transform group-open:rotate-45" aria-hidden="true">
                 +
               </span>
             </summary>
@@ -46,7 +55,7 @@ export function HomeFaq() {
               {it.more && (
                 <>
                   {' '}
-                  <Link to={it.more.to} className="font-medium text-ink underline underline-offset-4 hover:bg-marker">
+                  <Link to={it.more.to} className="font-medium text-ink underline underline-offset-4 hover:text-ios">
                     {it.more.label}
                   </Link>
                   .
@@ -56,13 +65,6 @@ export function HomeFaq() {
           </details>
         ))}
       </div>
-      <p className="mt-6 text-center text-ink-2">
-        More fixes, like Wi-Fi pairing, are in the{' '}
-        <Link to="/faq" className="font-medium text-ink underline underline-offset-4 hover:bg-marker">
-          full FAQ
-        </Link>
-        .
-      </p>
     </section>
   )
 }

@@ -1,34 +1,40 @@
 @import 'tailwindcss';
-/* Allo for every word on the page (the variable font with roundness fixed at 50, half the size of the full one),
-   and Martian Mono only where there is code. */
-@import 'allo-font/friendly';
+/* Inter for every word on the page, and Martian Mono only where there is code. Both are served from the site. */
+@import '@fontsource-variable/inter';
 @import '@fontsource-variable/martian-mono';
 
-/* Warm paper, soft rounded pills and a yellow highlighter on the words that matter. The two echo phones of the logo
-   (Android green, iOS blue) are the only other colours. No gradients, no glow, no drop shadows. */
+/* A plain, quiet page for a serious tool: cool white, near-black ink, hairline borders, small radii, one blue for
+   links and focus. No gradients, no glow, no drop shadows. Android green appears only as a status dot. The token
+   names are the old ones (paper, ink, marker) so every page keeps working. */
 @theme {
-  --font-sans: 'Allo', ui-sans-serif, system-ui, sans-serif;
-  --font-display: 'Allo', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'Martian Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
 
-  --color-paper: oklch(0.985 0.006 90);
-  --color-paper-2: oklch(0.955 0.014 88);
+  --color-paper: oklch(0.992 0.002 250);
+  --color-paper-2: oklch(0.968 0.004 250);
   --color-card: oklch(1 0 0);
-  --color-ink: oklch(0.2 0.012 80);
-  --color-ink-2: oklch(0.42 0.015 80);
-  --color-fade: oklch(0.66 0.02 80);
-  --color-line: oklch(0.9 0.012 85);
-  --color-stage: var(--color-ink);
-  --color-stage-2: oklch(0.27 0.012 80);
-  --color-stage-line: oklch(0.38 0.012 80);
-  --color-stage-text: oklch(0.84 0.014 88);
+  --color-ink: oklch(0.2 0.015 260);
+  --color-ink-2: oklch(0.44 0.015 260);
+  --color-fade: oklch(0.54 0.015 260);
+  --color-line: oklch(0.91 0.006 255);
+  --color-stage: oklch(0.2 0.015 260);
+  --color-stage-2: oklch(0.27 0.015 260);
+  --color-stage-line: oklch(0.38 0.015 260);
+  --color-stage-text: oklch(0.82 0.01 255);
   --color-android: oklch(0.8 0.19 152);
   --color-android-deep: oklch(0.68 0.17 152);
-  --color-ios: oklch(0.62 0.21 255);
-  --color-ios-deep: oklch(0.5 0.2 258);
-  --color-marker: oklch(0.88 0.15 92);
+  --color-ios: oklch(0.55 0.2 258);
+  --color-ios-deep: oklch(0.46 0.19 258);
+  --color-marker: oklch(0.93 0.04 255);
 
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+
+  /* One fluid scale for vertical space: a small step inside a group, a medium one between groups, a large one
+     between sections. Sections use --space-section, so the page tightens on a phone and opens up on a desktop. */
+  --space-group: clamp(1.5rem, 3vw, 2.5rem);
+  --space-block: clamp(3rem, 6vw, 5.5rem);
+  --space-section: clamp(3.5rem, 8vw, 7rem);
 }
 
 html {
@@ -40,8 +46,9 @@ body {
   background: var(--color-paper);
   color: var(--color-ink);
   font-family: var(--font-sans);
-  font-size: 1.125rem;
-  line-height: 1.6;
+  font-size: 1rem;
+  line-height: 1.65;
+  font-feature-settings: 'cv11', 'ss03';
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -52,158 +59,132 @@ body {
 }
 
 :focus-visible {
-  outline: 3px solid var(--color-ios);
-  outline-offset: 3px;
-  border-radius: 0.75rem;
+  outline: 2px solid var(--color-ios);
+  outline-offset: 2px;
+  border-radius: 6px;
 }
 
 @layer components {
-  /* Headlines: Allo, heavy, set tight. Its Display optical size takes over by itself at large sizes. */
+  .section-y {
+    padding-block: var(--space-section);
+  }
+  /* The shared page width and side padding. */
+  .wrap {
+    margin-inline: auto;
+    width: 100%;
+    max-width: 72rem;
+    padding-inline: clamp(1.25rem, 4vw, 2rem);
+  }
+  @media (min-width: 96rem) {
+    .wrap {
+      max-width: 80rem;
+    }
+  }
+
   .display {
     font-family: var(--font-display);
-    font-weight: 800;
-    line-height: 1.02;
-    letter-spacing: -0.022em;
+    font-weight: 650;
+    line-height: 1.08;
+    letter-spacing: -0.028em;
     text-wrap: balance;
   }
   .h2 {
-    font-size: clamp(2rem, 4.6vw, 3.4rem);
+    font-size: clamp(1.75rem, 3.4vw, 2.5rem);
   }
 
-  /* The second half of a headline, in a quieter colour. */
   .fade {
     color: var(--color-fade);
   }
 
-  /* Small capital labels: the nav, numbers, specs. */
+  /* Small labels: numbers, specs, file sizes. */
   .label {
-    font-family: var(--font-sans);
-    font-size: 0.74rem;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    letter-spacing: 0.02em;
     font-variant-numeric: tabular-nums;
   }
 
-  /* Buttons are pills. The dark one is the main action. */
+  /* Buttons: small radius, solid for the main action, outlined for the rest. */
   .btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
-    border: 1.5px solid var(--color-ink);
-    border-radius: 999px;
+    border: 1px solid var(--color-ink);
+    border-radius: 8px;
     background: var(--color-ink);
     color: var(--color-paper);
-    padding: 0.8rem 1.5rem;
-    font-family: var(--font-display);
-    font-weight: 600;
-    line-height: 1.1;
-    transition:
-      transform 140ms var(--ease-out-quart),
-      background-color 140ms var(--ease-out-quart);
+    padding: 0.65rem 1.1rem;
+    font-size: 0.95rem;
+    font-weight: 550;
+    line-height: 1.2;
+    transition: background-color 120ms var(--ease-out-quart);
   }
   .btn:hover {
-    transform: translateY(-2px);
-  }
-  .btn:active {
-    transform: translateY(0) scale(0.98);
+    background: var(--color-stage-2);
   }
   .btn-light {
     background: var(--color-card);
+    border-color: var(--color-line);
     color: var(--color-ink);
+  }
+  .btn-light:hover {
+    background: var(--color-paper-2);
+    border-color: var(--color-fade);
   }
   .btn-green {
-    background: var(--color-android);
-    color: var(--color-ink);
+    background: var(--color-ios);
+    border-color: var(--color-ios);
+    color: #fff;
+  }
+  .btn-green:hover {
+    background: var(--color-ios-deep);
   }
 
-  /* A panel or a picture on the page: white, rounded, a thin warm edge. */
+  /* A panel or a picture on the page: a hairline border and a small radius. */
   .card {
-    border: 1.5px solid var(--color-line);
-    border-radius: 1.75rem;
+    border: 1px solid var(--color-line);
+    border-radius: 12px;
     background: var(--color-card);
     overflow: hidden;
   }
 
-  /* The highlighter: a yellow pill behind a word, tipped a little, like it was drawn on. */
+  /* A word that matters: heavier, nothing more. */
   .hl {
-    display: inline-block;
-    border-radius: 0.55em;
-    background: var(--color-marker);
-    padding: 0 0.28em 0.04em;
+    display: inline;
     color: var(--color-ink);
-    transform: rotate(-1.2deg);
+    font-weight: inherit;
   }
   button.hl {
     cursor: pointer;
     font: inherit;
     letter-spacing: inherit;
-    transition: transform 160ms var(--ease-out-quart);
-  }
-  button.hl:hover {
-    transform: rotate(1deg) scale(1.03);
   }
   .hl-flat {
-    background: linear-gradient(var(--color-marker), var(--color-marker)) 0 90% / 100% 0.4em no-repeat;
+    color: var(--color-ink);
   }
 }
 
-/* One staggered entrance for the hero; the echo phones slide out from behind the screenshot. */
+.rise {
+  animation: rise 0.5s var(--ease-out-quart) both;
+  animation-delay: calc(var(--i, 0) * 60ms);
+}
 @keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(14px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
     transform: none;
   }
 }
-@keyframes echo-out-left {
-  from {
-    opacity: 0;
-    transform: translateX(7rem) rotate(0deg);
-  }
-  to {
-    opacity: 1;
-    transform: rotate(-12deg);
-  }
-}
-@keyframes echo-out-right {
-  from {
-    opacity: 0;
-    transform: translateX(-7rem) rotate(0deg);
-  }
-  to {
-    opacity: 1;
-    transform: rotate(10deg);
-  }
-}
-.rise {
-  animation: rise 0.8s var(--ease-out-quart) both;
-  animation-delay: calc(var(--i, 0) * 90ms);
-}
-.echo-left {
-  animation: echo-out-left 1.1s var(--ease-out-quart) 0.25s both;
-}
-.echo-right {
-  animation: echo-out-right 1.1s var(--ease-out-quart) 0.35s both;
-}
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
-  .rise,
-  .echo-left,
-  .echo-right {
+  .rise {
     animation: none;
-  }
-  .echo-left {
-    transform: rotate(-12deg);
-  }
-  .echo-right {
-    transform: rotate(10deg);
   }
 }
 

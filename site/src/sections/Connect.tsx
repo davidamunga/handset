@@ -7,8 +7,8 @@ export function Connect() {
     { src: 'connect-qr.png', title: 'QR code', text: 'Scan a code with the phone to pair over Wi-Fi, no cable at all.' },
   ]
   return (
-    <section className="bg-paper-2 py-16 md:py-24">
-      <div className="mx-auto max-w-6xl 2xl:max-w-7xl px-5 sm:px-8">
+    <section className="section-y bg-paper-2">
+      <div className="wrap">
         <div className="max-w-2xl">
           <h2 className="display h2">
             Connect any way <span className="fade">you like</span>
@@ -18,12 +18,12 @@ export function Connect() {
             on macOS, with sound. That one is view only for now.
           </p>
         </div>
-        <div className="mt-12 grid gap-10 sm:grid-cols-3 sm:gap-6">
-          {shots.map((s, i) => (
-            <figure key={s.src} className={`mx-auto max-w-[17rem] sm:max-w-none ${['sm:-rotate-1', 'sm:translate-y-4 sm:rotate-1', 'sm:-rotate-[0.5deg]'][i]}`}>
-              <img src={img(s.src)} alt={`The ${s.title} connect screen`} width={529} height={1000} loading="lazy" className="mx-auto w-full max-w-[15rem]" />
+        <div className="-mx-5 mt-8 flex snap-x snap-mandatory gap-5 overflow-x-auto px-5 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-6 sm:overflow-visible sm:px-0">
+          {shots.map((s) => (
+            <figure key={s.src} className="w-[11.5rem] shrink-0 snap-center sm:w-auto sm:max-w-none">
+              <img src={img(s.src)} alt={`The ${s.title} connect screen`} width={529} height={1000} loading="lazy" className="mx-auto w-full max-w-[11rem]" />
               <figcaption className="mt-4 text-center">
-                <span className="label inline-block rounded-full bg-card px-3 py-1">{s.title}</span>
+                <span className="label inline-block rounded-lg bg-card px-3 py-1">{s.title}</span>
                 <span className="mx-auto mt-3 block max-w-[16rem] text-[0.95rem] text-ink-2">{s.text}</span>
               </figcaption>
             </figure>

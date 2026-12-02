@@ -6,7 +6,7 @@ const img = (name: string) => `/shared/${name}`
 
 export function Features() {
   return (
-    <section id="features" className="mx-auto max-w-6xl 2xl:max-w-7xl scroll-mt-4 px-5 py-12 sm:px-8 md:py-20">
+    <section id="features" className="wrap section-y scroll-mt-4">
       <h2 className="display h2">
         What you can do <span className="fade">with it</span>
       </h2>
@@ -52,6 +52,7 @@ export function Features() {
       </Row>
 
       <Row
+        id="style"
         number="03"
         title="Style every capture"
         body="Put a screenshot or a recording on a gradient, a wallpaper, a colour or your own picture. Set the padding, shadow and corners, pick an aspect ratio from 1:1 to 16:9, and trim a recording while you watch it. Save the look as a preset. Your original is never touched."
@@ -68,6 +69,7 @@ export function Features() {
       </Row>
 
       <Row
+        id="share"
         number="04"
         title="Show it to someone with a link"
         body="Right-click the phone and choose Share. Anyone on your network opens the link in a browser and sees your phone in its frame, with sound. You are asked about each person before they see anything, and you choose whether they may only watch or may tap and type too."
@@ -91,6 +93,7 @@ export function Features() {
       </Row>
 
       <Row
+        id="agents"
         number="05"
         title="Let an AI agent use your phone"
         body="Handset can be an MCP server. Claude Code, Cursor, VS Code, Codex, Gemini CLI and other AI agents can then read your phone's screen, tap, type and open apps, while you watch it work in the frame. It is off until you switch it on, and it stays on your computer."
@@ -114,6 +117,7 @@ export function Features() {
 }
 
 function Row(props: {
+  id?: string
   number: string
   title: string
   body: string
@@ -124,15 +128,15 @@ function Row(props: {
   link?: { href?: string; to?: string; label: string }
 }) {
   return (
-    <article className="mt-16 grid items-center gap-8 md:mt-28 md:grid-cols-12 md:gap-14">
-      <div className={`md:col-span-5 ${props.flip ? 'md:order-2' : ''}`}>
-        <p className="label inline-block rounded-full bg-marker px-3 py-1">{props.number}</p>
+    <article id={props.id} className="scroll-mt-6 mt-[var(--space-block)] grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-14">
+      <div className={`min-w-0 lg:col-span-5 ${props.flip ? 'lg:order-2' : ''}`}>
+        <p className="label inline-block rounded-lg border border-line bg-paper-2 px-2 py-0.5">{props.number}</p>
         <h3 className="display mt-4 text-[clamp(1.6rem,3vw,2.25rem)] !leading-[1.02]">{props.title}</h3>
         <p className="mt-4 text-ink-2">{props.body}</p>
         <ul className="mt-5 space-y-2.5">
           {props.points.map((p) => (
             <li key={p} className="flex gap-3">
-              <span className="mt-[0.62em] size-2.5 shrink-0 rounded-full bg-ink" aria-hidden="true" />
+              <span className="mt-[0.7em] h-px w-3 shrink-0 bg-ink" aria-hidden="true" />
               {p}
             </li>
           ))}
@@ -151,8 +155,8 @@ function Row(props: {
           </p>
         )}
       </div>
-      <div className={`md:col-span-7 ${props.flip ? 'md:order-1' : ''}`}>
-        {props.stage ? <div className="rounded-[2rem] bg-ink px-6 py-10 sm:py-12">{props.children}</div> : props.children}
+      <div className={`min-w-0 lg:col-span-7 ${props.flip ? 'lg:order-1' : ''}`}>
+        {props.stage ? <div className="rounded-xl bg-ink px-6 py-10 sm:py-12">{props.children}</div> : props.children}
       </div>
     </article>
   )

@@ -11,7 +11,7 @@ const origin = 'https://handsetapp.com'
 
 // The text face is the biggest file the first screen needs, and the browser would only find it after the style
 // sheet: asking for it up front keeps the words from jumping when it arrives.
-const font = readdirSync(join(dist, 'assets')).find((f) => /^AlloVariableFriendly.*\.woff2$/.test(f))
+const font = readdirSync(join(dist, 'assets')).find((f) => /^inter-latin-wght-normal.*\.woff2$/.test(f))
 const preload = font ? `<link rel="preload" href="/assets/${font}" as="font" type="font/woff2" crossorigin />\n    ` : ''
 let base = readFileSync(join(dist, 'index.html'), 'utf8')
 base = base.replace('</head>', () => `${preload}</head>`)

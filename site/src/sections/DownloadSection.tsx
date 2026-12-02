@@ -12,7 +12,7 @@ export function DownloadSection() {
     platform === 'windows' ? ['windows', 'mac', 'linux'] : platform === 'linux' ? ['linux', 'mac', 'windows'] : ['mac', 'windows', 'linux']
   return (
     <section id="download" className="scroll-mt-0">
-      <div className="mx-auto max-w-6xl 2xl:max-w-7xl px-5 py-12 sm:px-8 md:py-20">
+      <div className="wrap section-y">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <h2 className="display h2">
             Get <span className="hl">Handset</span>
@@ -20,11 +20,11 @@ export function DownloadSection() {
           <p className="text-ink-2">
             {release ? (
               <>
-                Latest: <a className="underline underline-offset-4 hover:bg-marker" href={release.page}>v{release.version}</a>
+                Latest: <a className="underline underline-offset-4 hover:text-ios" href={release.page}>v{release.version}</a>
                 {release.downloads.total > 0 && <> · {count(release.downloads.total)} downloads</>}
               </>
             ) : (
-              <a className="underline underline-offset-4 hover:bg-marker" href={RELEASES}>
+              <a className="underline underline-offset-4 hover:text-ios" href={RELEASES}>
                 See the latest release
               </a>
             )}
@@ -86,10 +86,10 @@ export function DownloadSection() {
         </div>
 
         <p className="mt-8 max-w-3xl text-[0.95rem] text-ink-2">
-          Handset needs <code className="rounded-md border border-line bg-paper-2 px-1.5 py-0.5 font-mono text-[0.8rem] text-ink">adb</code> to talk to an Android phone, and{' '}
-          <code className="rounded-md border border-line bg-paper-2 px-1.5 py-0.5 font-mono text-[0.8rem] text-ink">ffmpeg</code> for recordings. Homebrew and Scoop install what they need. With a
+          Handset needs <code className="rounded-lg border border-line bg-paper-2 px-1.5 py-0.5 font-mono text-[0.8rem] text-ink">adb</code> to talk to an Android phone, and{' '}
+          <code className="rounded-lg border border-line bg-paper-2 px-1.5 py-0.5 font-mono text-[0.8rem] text-ink">ffmpeg</code> for recordings. Homebrew and Scoop install what they need. With a
           plain download or a Linux build, the{' '}
-          <a className="underline underline-offset-4 hover:bg-marker" href={`${REPO}#install`}>
+          <a className="underline underline-offset-4 hover:text-ios" href={`${REPO}#install`}>
             install notes
           </a>{' '}
           say how. Each release lists a checksum and a signature so you can check the file.
@@ -131,7 +131,7 @@ function Card(props: {
         {props.cta}
       </a>
       {props.alt && (
-        <a href={props.alt.url} className="ml-4 text-sm underline underline-offset-4 hover:bg-marker">
+        <a href={props.alt.url} className="ml-4 text-sm underline underline-offset-4 hover:text-ios">
           {props.alt.label}
         </a>
       )}
