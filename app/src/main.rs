@@ -42,6 +42,7 @@ mod shortcuts_ui;
 mod stream;
 mod style;
 mod tap;
+mod text;
 mod tilt;
 mod toolbar;
 mod tools;

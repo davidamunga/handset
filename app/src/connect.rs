@@ -9,7 +9,8 @@ use crate::adb;
 use crate::recent::Recent;
 use crate::render::Yuv;
 use crate::stream::UserEvent;
-use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
+use crate::text::{self, Weight, font, measure, wrap};
+use ab_glyph::{Font, PxScale, ScaleFont, point};
 use qrcode::{Color, QrCode};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -327,30 +328,11 @@ const OK: [u8; 3] = [76, 208, 138];
 const AMBER: [u8; 3] = [255, 183, 77];
 const RED: [u8; 3] = [255, 122, 112];
 
-static REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
-static SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf");
 static LOGO_PNG: &[u8] = include_bytes!("../packaging/icon/handset-mark-512.png");
 
 /// How a run of text looks: weight, size in design units, colour.
 #[derive(Clone, Copy)]
 struct Style(Weight, f32, [u8; 3]);
-
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Weight {
-    Regular,
-    Semibold,
-}
-
-pub(crate) fn font(weight: Weight) -> &'static FontRef<'static> {
-    static FONTS: OnceLock<[FontRef<'static>; 2]> = OnceLock::new();
-    let fonts = FONTS.get_or_init(|| {
-        [
-            FontRef::try_from_slice(REGULAR).expect("bundled Inter Regular"),
-            FontRef::try_from_slice(SEMIBOLD).expect("bundled Inter SemiBold"),
-        ]
-    });
-    &fonts[weight as usize]
-}
 
 /// The app icon, decoded once: width, height, straight-alpha RGBA.
 fn logo() -> &'static (u32, u32, Vec<u8>) {
@@ -362,41 +344,6 @@ fn logo() -> &'static (u32, u32, Vec<u8>) {
         buf.truncate(info.buffer_size());
         (info.width, info.height, buf)
     })
-}
-
-/// Width of `text` in pixels at `px` size.
-pub(crate) fn measure(weight: Weight, px: f32, text: &str) -> f32 {
-    let scaled = font(weight).as_scaled(PxScale::from(px));
-    let mut width = 0.0;
-    let mut prev = None;
-    for ch in text.chars() {
-        let id = scaled.glyph_id(ch);
-        if let Some(p) = prev {
-            width += scaled.kern(p, id);
-        }
-        width += scaled.h_advance(id);
-        prev = Some(id);
-    }
-    width
-}
-
-/// Break `text` into lines no wider than `max_w` pixels, on spaces.
-fn wrap(weight: Weight, px: f32, max_w: f32, text: &str) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut line = String::new();
-    for word in text.split_whitespace() {
-        let candidate = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
-        if !line.is_empty() && measure(weight, px, &candidate) > max_w {
-            lines.push(std::mem::take(&mut line));
-            line = word.to_string();
-        } else {
-            line = candidate;
-        }
-    }
-    if !line.is_empty() {
-        lines.push(line);
-    }
-    lines
 }
 
 struct Canvas {
@@ -441,25 +388,7 @@ impl Canvas {
     /// Draw one line of text with its top at `y`; returns its width.
     fn text(&mut self, x: f32, y: f32, weight: Weight, size: f32, c: [u8; 3], text: &str) -> f32 {
         let px = self.px(size);
-        let f = font(weight);
-        let scaled = f.as_scaled(PxScale::from(px));
-        let baseline = y + scaled.ascent();
-        let mut caret = x;
-        let mut prev = None;
-        for ch in text.chars() {
-            let id = scaled.glyph_id(ch);
-            if let Some(p) = prev {
-                caret += scaled.kern(p, id);
-            }
-            let glyph = id.with_scale_and_position(PxScale::from(px), point(caret, baseline));
-            if let Some(outline) = f.outline_glyph(glyph) {
-                let b = outline.px_bounds();
-                outline.draw(|gx, gy, cov| self.blend(b.min.x as i64 + gx as i64, b.min.y as i64 + gy as i64, c, cov));
-            }
-            caret += scaled.h_advance(id);
-            prev = Some(id);
-        }
-        caret - x
+        text::glyphs(weight, px, x, y + text::ascent(weight, px), text, |gx, gy, cov| self.blend(gx, gy, c, cov))
     }
 
     /// Text whose ink (not its line box) is centred on (`cx`, `cy`): for a figure inside a circle.
@@ -1341,19 +1270,6 @@ mod tests {
         assert_eq!(status_from(&l(&[("A", "no permissions (x)")]), None), Status::Permissions("A".into()));
         // a phone the person did not ask for is not relevant
         assert_eq!(status_from(&l(&[("A", "unauthorized")]), Some("B")), Status::Looking);
-    }
-
-    #[test]
-    fn wraps_to_a_pixel_width() {
-        let text = "Turn on USB debugging in Developer options";
-        let narrow = wrap(Weight::Regular, 32.0, 200.0, text);
-        assert!(narrow.len() > 1);
-        assert!(narrow.iter().all(|l| measure(Weight::Regular, 32.0, l) <= 200.0 || !l.contains(' ')));
-        assert_eq!(narrow.join(" "), text);
-        assert_eq!(wrap(Weight::Regular, 32.0, 10_000.0, text), vec![text]);
-        assert!(wrap(Weight::Regular, 32.0, 100.0, "").is_empty());
-        // bold text is wider than regular at the same size
-        assert!(measure(Weight::Semibold, 32.0, "Connect") > measure(Weight::Regular, 32.0, "Connect"));
     }
 
     #[test]
