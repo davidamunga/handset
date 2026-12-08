@@ -38,10 +38,14 @@ pub struct Target {
     pub max: usize,
     /// Largest file the store takes, when it says.
     pub max_bytes: Option<u64>,
+    /// Fewer than this and the store may not feature the app (0: no such rule).
+    pub featured: usize,
 }
 
-// Written from the stores' rules as remembered in December 2026. Check Apple's "Screenshot specifications"
-// and Google's "Add preview assets" pages before a release that relies on them.
+// Checked on 2026-12-08 against Apple's "Screenshot specifications" (6.9" is 1320 x 2868, also 1290 x 2796
+// and 1260 x 2736; 6.5" is 1284 x 2778 or 1242 x 2688, needed only without 6.9"; iPad 13" is 2064 x 2752;
+// 1 to 10 each, no alpha) and Google's "Add preview assets" (2 to 8 phone shots, 8 MB, sides 320 to 3840 px
+// and at most 2.3:1, no alpha; at least 4 of 1080 px or more to be featured). Check again before a release.
 pub const TARGETS: &[Target] = &[
     Target {
         id: "iphone-6.9",
@@ -51,6 +55,7 @@ pub const TARGETS: &[Target] = &[
         min: 1,
         max: 10,
         max_bytes: None,
+        featured: 0,
     },
     Target {
         id: "iphone-6.5",
@@ -60,6 +65,7 @@ pub const TARGETS: &[Target] = &[
         min: 1,
         max: 10,
         max_bytes: None,
+        featured: 0,
     },
     Target {
         id: "ipad-13",
@@ -69,6 +75,7 @@ pub const TARGETS: &[Target] = &[
         min: 1,
         max: 10,
         max_bytes: None,
+        featured: 0,
     },
     Target {
         id: "play-phone",
@@ -78,6 +85,7 @@ pub const TARGETS: &[Target] = &[
         min: 2,
         max: 8,
         max_bytes: Some(8 * 1024 * 1024),
+        featured: 4,
     },
 ];
 
@@ -487,10 +495,14 @@ impl Check {
 /// The store takes between `min` and `max` screenshots of a size.
 pub fn count_issue(t: &Target, n: usize) -> Option<Issue> {
     let range = if t.min == t.max { t.min.to_string() } else { format!("{} to {}", t.min, t.max) };
-    (!(t.min..=t.max).contains(&n)).then(|| Issue {
-        level: Level::Error,
+    if !(t.min..=t.max).contains(&n) {
+        let text = format!("{} {} needs {range} screenshots; this set has {n}.", t.store.name(), t.label);
+        return Some(Issue { level: Level::Error, shot: None, text });
+    }
+    (n < t.featured).then(|| Issue {
+        level: Level::Warning,
         shot: None,
-        text: format!("{} {} needs {range} screenshots; this set has {n}.", t.store.name(), t.label),
+        text: format!("{} features apps with at least {} screenshots; this set has {n}.", t.store.name(), t.featured),
     })
 }
 
@@ -842,8 +854,16 @@ mod tests {
     use super::*;
 
     /// A small canvas so the tests stay quick; the store sizes are checked separately.
-    const SMALL: Target =
-        Target { id: "test", store: Store::AppStore, label: "Test", size: (240, 520), min: 1, max: 3, max_bytes: None };
+    const SMALL: Target = Target {
+        id: "test",
+        store: Store::AppStore,
+        label: "Test",
+        size: (240, 520),
+        min: 1,
+        max: 3,
+        max_bytes: None,
+        featured: 0,
+    };
 
     fn screen(w: u32, h: u32, c: [u8; 3]) -> Img {
         Img { w, h, rgba: [c[0], c[1], c[2], 255].repeat((w * h) as usize) }
@@ -1171,5 +1191,16 @@ mod tests {
         assert_eq!(set.shots.iter().map(|s| s.path.clone()).collect::<Vec<_>>(), vec![a, b]);
         assert_eq!(set.frame.as_deref(), Some("obsidian"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn play_warns_below_four_shots_and_refuses_one() {
+        let play = target("play-phone").unwrap();
+        assert_eq!(count_issue(play, 1).unwrap().level, Level::Error);
+        let few = count_issue(play, 3).unwrap();
+        assert_eq!(few.level, Level::Warning);
+        assert!(few.text.contains("at least 4"), "{}", few.text);
+        assert!(count_issue(play, 4).is_none());
+        assert!(count_issue(target("iphone-6.9").unwrap(), 1).is_none());
     }
 }

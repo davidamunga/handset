@@ -50,8 +50,12 @@ Cmd+Z (Ctrl+Z) undoes the last change to the set. While you type in a text field
 | App Store | iPad 13" | 2064 x 2752 | 1 to 10 | - |
 | Google Play | Phone | 1080 x 1920 | 2 to 8 | 8 MB |
 
-The stores change these rules. Before you upload, compare them with Apple's "Screenshot specifications"
-and Google's "Add preview assets" pages.
+These were checked against Apple's "Screenshot specifications" and Google's "Add preview assets" pages
+on 8 December 2026. The stores change their rules, so compare again before you upload.
+
+- Apple uses the 6.9" pictures in place of 6.5" ones, so 6.5" is needed only if you leave 6.9" out. An
+  iPad set is needed only if the app runs on iPad.
+- Google features an app only when it has at least four phone screenshots of 1080 px or more.
 
 ## Checks
 
@@ -60,7 +64,8 @@ the same checks again on the full-size pictures.
 
 - **Errors** are things a store would reject: too few or too many shots, a file over the size limit, or
   a picture that cannot be opened.
-- **Warnings** are things that would look poor: a caption longer than two lines, text that is hard to read
+- **Warnings** are things that would look poor or hold the listing back: fewer than four Play shots (too
+  few to be featured), a caption longer than two lines, text that is hard to read
   on its background (contrast below 4.5:1), a screen enlarged more than 1.25 times, shots with and without
   their own frame in one set, and an Android frame in an App Store set (Apple expects the app running on
   iOS; mirror an iPhone with `--ios` for those).

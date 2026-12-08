@@ -23,8 +23,8 @@ so it can do most of the work.
 - **Each shot is a bare screen.** `store.rs` draws the device frame, and every shot in a set uses the same
   phone height, so a set looks like one design. A capture that already has a frame is used as it is.
 - **Target sizes are in one table** in `store.rs`: iPhone 6.9", iPhone 6.5", iPad 13" and Play phone.
-  They were written from the stores' rules as remembered in December 2026. Check them against Apple's and
-  Google's current pages before each release that changes them.
+  They were checked against Apple's and Google's pages on 2026-12-08, and the comment above the table
+  records what those pages said. Check them again before a release that relies on them.
 - **The export writes RGB PNGs** to `<set name>/<app-store|google-play>/<target>/01.png ...` beside the
   set. It removes only files named `NN.png` left by an earlier export, so a shorter set leaves no strays
   and other files stay.

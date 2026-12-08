@@ -30,8 +30,8 @@ targets, validation, and an editor that holds more than one picture.
 - **Pictures only.** Recordings are refused with "Videos aren't supported in store sets yet."
 - **Android captures for App Store targets: warn, do not block.** Apple wants the app on iOS; `--ios`
   captures are the right source.
-- **Target sizes live in one table** in `store.rs`. They were written from memory: check Apple's and
-  Google's current pages before release and record the date in a comment.
+- **Target sizes live in one table** in `store.rs`. Checked against Apple's and Google's pages on
+  2026-12-08; the comment above the table records what they said.
 
 ## New code
 
@@ -192,6 +192,8 @@ disconnect and on quit, per the rule that changes to the phone are restored.
   picture's folder, so captures from the app go to `~/Pictures/handset/store.json`.
 - `--store-export` exits 1 on errors. No MCP tool or `handset ctl` command yet.
 - `store.rs` no longer needs `#![allow(dead_code)]`.
+- The target table was checked against both stores' pages on 2026-12-08: every size and count matched.
+  Play's "at least 4 screenshots to be featured" was added as a warning.
 
 ## Tests
 
