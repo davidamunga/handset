@@ -1,0 +1,578 @@
+//! The editor's store mode (`handset --store`): a set of screenshots for the App Store and Google Play,
+//! shown side by side as the store will show them, each with its caption, all on one look. The set is
+//! saved to its file on every change; [`crate::store`] draws the pictures.
+
+use super::{Editor, Source, TOP, card, chip, section_title, segmented, tab_of, theme};
+use crate::frame::{self, Bezel};
+use crate::restyle;
+use crate::store::{self, Caption, Phone, Placement, Set, Shot, TARGETS};
+use crate::style::{Img, Style, downscale};
+use eframe::egui;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// Previews are drawn this many pixels tall, whatever the target.
+const PREVIEW_H: u32 = 760;
+/// Screens are shrunk to this height before they are framed for a preview.
+const SOURCE_H: u32 = 1000;
+
+pub fn run_store(files: Vec<PathBuf>, style: Style, frame: Option<String>) -> Result<(), String> {
+    let (file, set) = open(files, style, frame)?;
+    let first = set.shots.first().ok_or("This set has no screenshots yet.")?.path.clone();
+    let source = Source::load(&first)?;
+    let state = StoreState::new(file, set);
+    eframe::run_native(
+        "Handset Store",
+        super::options("Handset Store"),
+        Box::new(move |cc| {
+            #[cfg(target_os = "macos")]
+            crate::dock::set_image(super::ICON);
+            let mut ed = Editor::new(&cc.egui_ctx, first, source, state.set.style.clone());
+            ed.name = state.title();
+            ed.store = Some(state);
+            Ok(Box::new(ed))
+        }),
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// A set file to open, or pictures to start a new set with (saved beside the first one).
+fn open(files: Vec<PathBuf>, style: Style, frame: Option<String>) -> Result<(PathBuf, Set), String> {
+    if let [one] = files.as_slice()
+        && one.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"))
+    {
+        return Ok((absolute(one), store::load(one)?));
+    }
+    let files: Vec<PathBuf> = files.iter().map(|f| absolute(f)).collect();
+    check_pictures(&files)?;
+    let first = files.first().ok_or("Choose at least one screenshot.")?;
+    let file = store::new_file_for(first);
+    let shots = files.iter().map(|p| Shot { path: p.clone(), caption: Caption::default() }).collect();
+    let set = Set { shots, style, frame, ..Set::default() };
+    store::save(&file, &set)?;
+    Ok((file, set))
+}
+
+fn absolute(p: &Path) -> PathBuf {
+    std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+fn file_name(p: &Path) -> String {
+    p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+fn check_pictures(files: &[PathBuf]) -> Result<(), String> {
+    match files.iter().find(|f| restyle::is_video(f)) {
+        Some(f) => Err(format!("{} is a recording. Store sets take screenshots only.", file_name(f))),
+        None => Ok(()),
+    }
+}
+
+/// Short names for the preview switch.
+fn short(t: &store::Target) -> &'static str {
+    match t.id {
+        "iphone-6.9" => "iPhone 6.9",
+        "iphone-6.5" => "iPhone 6.5",
+        "ipad-13" => "iPad",
+        _ => "Play",
+    }
+}
+
+pub(super) struct StoreState {
+    file: PathBuf,
+    pub(super) set: Set,
+    /// The set as last written to its file.
+    saved: Set,
+    /// Each picture shrunk for previews, or why it could not be read.
+    screens: HashMap<PathBuf, Result<Img, String>>,
+    /// Each picture framed and turned, for the look in `phones_for`.
+    phones: HashMap<PathBuf, Phone>,
+    phones_for: Option<(String, u32, bool, Option<String>)>,
+    bezel: Option<Bezel>,
+    /// The frame `bezel` was loaded for (or tried and failed).
+    bezel_for: Option<Option<String>>,
+    selected: usize,
+    preview: &'static str,
+    textures: Vec<Option<egui::TextureHandle>>,
+    /// What the textures show, so they are redrawn only when it changes.
+    drawn: Option<(Set, &'static str, Option<PathBuf>)>,
+    history: Vec<Set>,
+    snapshot: Set,
+    last_push: Instant,
+    error: Option<String>,
+}
+
+impl StoreState {
+    fn new(file: PathBuf, set: Set) -> Self {
+        let preview = set.targets.iter().find_map(|id| store::target(id)).map_or(TARGETS[0].id, |t| t.id);
+        Self {
+            file,
+            saved: set.clone(),
+            snapshot: set.clone(),
+            set,
+            screens: HashMap::new(),
+            phones: HashMap::new(),
+            phones_for: None,
+            bezel: None,
+            bezel_for: None,
+            selected: 0,
+            preview,
+            textures: Vec::new(),
+            drawn: None,
+            history: Vec::new(),
+            last_push: Instant::now(),
+            error: None,
+        }
+    }
+
+    fn title(&self) -> String {
+        let n = self.set.shots.len();
+        format!("{} \u{b7} {n} screenshot{}", file_name(&self.file), if n == 1 { "" } else { "s" })
+    }
+
+    fn screen(&mut self, path: &Path) -> Result<&Img, String> {
+        self.screens
+            .entry(path.to_path_buf())
+            .or_insert_with(|| {
+                let img = restyle::read_png(path)?;
+                if img.h <= SOURCE_H {
+                    return Ok(img);
+                }
+                let w = ((img.w as f32 * SOURCE_H as f32 / img.h as f32).round() as u32).max(1);
+                Ok(downscale(&img, (w, SOURCE_H)))
+            })
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+
+    /// Frame and turn every picture that is not already, for the current look.
+    fn refresh_phones(&mut self) {
+        if self.bezel_for.as_ref() != Some(&self.set.frame) {
+            self.bezel = match &self.set.frame {
+                Some(name) => frame::load(name).map_err(|e| self.error = Some(e)).ok(),
+                None => None,
+            };
+            self.bezel_for = Some(self.set.frame.clone());
+            self.phones.clear();
+        }
+        let s = &self.set;
+        let key = (s.style.tilt.to_spec(), s.style.radius, s.bleed, s.frame.clone());
+        if self.phones_for.as_ref() != Some(&key) {
+            self.phones.clear();
+            self.phones_for = Some(key);
+        }
+        let paths: Vec<PathBuf> = self.set.shots.iter().map(|s| s.path.clone()).collect();
+        for path in paths {
+            if self.phones.contains_key(&path) {
+                continue;
+            }
+            let Ok(screen) = self.screen(&path).cloned() else { continue };
+            let phone = store::prepare(&screen, self.bezel.as_ref(), &self.set);
+            self.phones.insert(path, phone);
+        }
+    }
+}
+
+impl Editor {
+    /// Redraw the previews if the set, the previewed store or the background picture changed.
+    pub(super) fn render_store(&mut self, ctx: &egui::Context) {
+        let image = self.image.as_ref();
+        let Some(st) = self.store.as_mut() else { return };
+        st.set.style = self.style.clone();
+        let key = (st.set.clone(), st.preview, image.map(|(p, _)| p.clone()));
+        if st.drawn.as_ref() == Some(&key) {
+            return;
+        }
+        st.refresh_phones();
+        let Some(full) = store::target(st.preview) else { return };
+        let t = store::preview_of(full, PREVIEW_H);
+        let sizes: Vec<(u32, u32)> =
+            st.set.shots.iter().filter_map(|s| st.phones.get(&s.path)).map(|p| (p.img.w, p.img.h)).collect();
+        let h = store::phone_height(&sizes, &t, &st.set);
+        let n = st.set.shots.len();
+        st.textures.resize_with(n, || None);
+        for (i, shot) in st.set.shots.iter().enumerate() {
+            let Some(phone) = st.phones.get(&shot.path) else {
+                st.textures[i] = None;
+                continue;
+            };
+            let r = store::render(phone, &shot.caption, &st.set, (i, n), &t, h, image.map(|(_, img)| img));
+            let pic = egui::ColorImage::from_rgba_unmultiplied([r.img.w as usize, r.img.h as usize], &r.img.rgba);
+            match &mut st.textures[i] {
+                Some(tex) => tex.set(pic, egui::TextureOptions::LINEAR),
+                slot => *slot = Some(ctx.load_texture(format!("shot-{i}"), pic, egui::TextureOptions::LINEAR)),
+            }
+        }
+        st.drawn = Some(key);
+    }
+
+    /// After the panel: remember the set before a change (a burst of edits counting as one) and save it.
+    pub(super) fn track_store_changes(&mut self) {
+        let Some(st) = self.store.as_mut() else { return };
+        st.set.style = self.style.clone();
+        if st.set != st.snapshot {
+            if st.last_push.elapsed() > Duration::from_millis(400) {
+                st.history.push(st.snapshot.clone());
+                st.history.truncate(200);
+            }
+            st.last_push = Instant::now();
+            st.snapshot = st.set.clone();
+        }
+        if st.set != st.saved {
+            match store::save(&st.file, &st.set) {
+                Ok(()) => {
+                    st.saved = st.set.clone();
+                    st.error = None;
+                }
+                Err(e) => st.error = Some(e),
+            }
+        }
+        self.name = st.title();
+    }
+
+    pub(super) fn undo_store(&mut self) {
+        let Some(st) = self.store.as_mut() else { return };
+        let Some(prev) = st.history.pop() else { return };
+        st.set = prev.clone();
+        st.snapshot = prev;
+        st.selected = st.selected.min(st.set.shots.len().saturating_sub(1));
+        self.style = st.set.style.clone();
+        self.tab = tab_of(&self.style.background);
+        self.ensure_image();
+        self.style_dirty = true;
+    }
+
+    /// Add pictures to the end of the set; recordings are refused.
+    pub(super) fn add_shots(&mut self, files: Vec<PathBuf>) {
+        let Some(st) = self.store.as_mut() else { return };
+        let files: Vec<PathBuf> = files.iter().map(|f| absolute(f)).collect();
+        if let Err(e) = check_pictures(&files) {
+            st.error = Some(e);
+            return;
+        }
+        for path in files {
+            st.set.shots.push(Shot { path, caption: Caption::default() });
+        }
+        st.selected = st.set.shots.len() - 1;
+    }
+
+    /// The cards above the look's own: the selected shot, where things go, and which stores.
+    pub(super) fn store_cards(&mut self, ui: &mut egui::Ui) {
+        self.shot_card(ui);
+        self.placement_card(ui);
+        self.stores_card(ui);
+    }
+
+    fn shot_card(&mut self, ui: &mut egui::Ui) {
+        let Some(st) = self.store.as_mut() else { return };
+        let n = st.set.shots.len();
+        let i = st.selected.min(n.saturating_sub(1));
+        let mut moved: Option<usize> = None;
+        let mut remove = false;
+        card(ui, |ui| {
+            section_title(ui, &format!("SCREENSHOT {} OF {n}", i + 1));
+            let name = st.set.shots.get(i).map(|s| file_name(&s.path)).unwrap_or_default();
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(name).size(11.5).color(theme::weak()));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add_enabled(n > 1, egui::Button::new("Remove")).clicked() {
+                        remove = true;
+                    }
+                    if ui.add_enabled(i + 1 < n, egui::Button::new("\u{2192}")).on_hover_text("Move right").clicked() {
+                        moved = Some(i + 1);
+                    }
+                    if ui.add_enabled(i > 0, egui::Button::new("\u{2190}")).on_hover_text("Move left").clicked() {
+                        moved = Some(i - 1);
+                    }
+                });
+            });
+            let Some(shot) = st.set.shots.get_mut(i) else { return };
+            if let Some(Err(e)) = st.screens.get(&shot.path) {
+                ui.colored_label(theme::error(), e);
+            }
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new("Title").color(theme::weak()));
+            ui.add(
+                egui::TextEdit::singleline(&mut shot.caption.title)
+                    .hint_text("Pay in seconds")
+                    .desired_width(f32::INFINITY),
+            );
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new("Subtitle").color(theme::weak()));
+            ui.add(
+                egui::TextEdit::singleline(&mut shot.caption.subtitle)
+                    .hint_text("Send money with one tap")
+                    .desired_width(f32::INFINITY),
+            );
+        });
+        if let Some(to) = moved {
+            st.set.shots.swap(i, to);
+            st.selected = to;
+        }
+        if remove && n > 1 {
+            st.set.shots.remove(i);
+            st.selected = i.min(n - 2);
+        }
+    }
+
+    fn placement_card(&mut self, ui: &mut egui::Ui) {
+        let Some(st) = self.store.as_mut() else { return };
+        card(ui, |ui| {
+            section_title(ui, "CAPTION AND PHONE");
+            let at = if st.set.placement == Placement::Top { 0 } else { 1 };
+            match segmented(ui, "placement", &["Caption above", "Caption below"], Some(at)) {
+                Some(0) => st.set.placement = Placement::Top,
+                Some(1) => st.set.placement = Placement::Bottom,
+                _ => {}
+            }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let w = ((ui.available_width() - 6.0) / 2.0).floor();
+                if chip(ui, "Run off the edge", egui::vec2(w, 30.0), st.set.bleed, theme::bg()) {
+                    st.set.bleed = !st.set.bleed;
+                }
+                if chip(ui, "One background", egui::vec2(w, 30.0), st.set.panorama, theme::bg()) {
+                    st.set.panorama = !st.set.panorama;
+                }
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("Frame").color(theme::weak()));
+                let shown = st.set.frame.clone().unwrap_or_else(|| "None".into());
+                egui::ComboBox::from_id_salt("store-frame")
+                    .selected_text(shown)
+                    .width(ui.available_width() - 8.0)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut st.set.frame, None, "None");
+                        for name in frame::builtin_names() {
+                            ui.selectable_value(&mut st.set.frame, Some(name.to_string()), name);
+                        }
+                    });
+            });
+        });
+    }
+
+    fn stores_card(&mut self, ui: &mut egui::Ui) {
+        let Some(st) = self.store.as_mut() else { return };
+        card(ui, |ui| {
+            section_title(ui, "STORES");
+            let labels: Vec<&str> = TARGETS.iter().map(short).collect();
+            let at = TARGETS.iter().position(|t| t.id == st.preview);
+            if let Some(i) = segmented(ui, "preview-target", &labels, at) {
+                st.preview = TARGETS[i].id;
+            }
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new("Export for").color(theme::weak()));
+            for t in TARGETS {
+                let mut on = st.set.targets.iter().any(|id| id == t.id);
+                let label = format!("{} {}  \u{b7}  {} \u{d7} {}", t.store.name(), t.label, t.size.0, t.size.1);
+                if ui.checkbox(&mut on, label).changed() {
+                    if on {
+                        st.set.targets.push(t.id.to_string());
+                        // keep the stores' order, whatever order they were ticked in
+                        st.set.targets.sort_by_key(|id| TARGETS.iter().position(|x| x.id == id));
+                    } else {
+                        st.set.targets.retain(|id| id != t.id);
+                    }
+                }
+            }
+        });
+    }
+
+    /// Where the set is saved, and anything that went wrong.
+    pub(super) fn store_status(&mut self, ui: &mut egui::Ui) {
+        let Some(st) = self.store.as_ref() else { return };
+        if let Some(e) = &st.error {
+            ui.colored_label(theme::error(), e);
+        }
+        ui.label(egui::RichText::new("Changes are saved as you go.").size(11.5).color(theme::weak()));
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(file_name(&st.file)).size(12.0));
+            if ui.link("Show in folder").clicked() {
+                crate::capture::reveal(&st.file);
+            }
+        });
+    }
+
+    /// The set side by side at the previewed store's shape, with a tile to add more.
+    pub(super) fn strip(&mut self, ui: &mut egui::Ui) {
+        let Some(st) = self.store.as_mut() else { return };
+        let Some(t) = store::target(st.preview) else { return };
+        let area = ui.max_rect();
+        let aspect = t.size.0 as f32 / t.size.1 as f32;
+        let n = st.set.shots.len();
+        let (gap, margin, label_h) = (18.0, 28.0, 24.0);
+        let avail = egui::vec2(area.width() - 2.0 * margin, area.height() - TOP - label_h - 40.0);
+        let across = (n + 1).min(4) as f32;
+        let tile_h = avail.y.min((avail.x - gap * (across - 1.0)) / across / aspect).max(80.0);
+        let tile = egui::vec2((tile_h * aspect).round(), tile_h.round());
+        let total = (n + 1) as f32 * tile.x + n as f32 * gap;
+        let mut add = false;
+        ui.add_space(TOP + ((avail.y - tile.y) / 2.0).max(0.0));
+        egui::ScrollArea::horizontal().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.add_space(margin + ((avail.x - total) / 2.0).max(0.0));
+                ui.spacing_mut().item_spacing.x = gap;
+                for i in 0..n {
+                    let (rect, resp) = ui.allocate_exact_size(tile + egui::vec2(0.0, label_h), egui::Sense::click());
+                    let pic = egui::Rect::from_min_size(rect.min, tile);
+                    match st.textures.get(i).and_then(Option::as_ref) {
+                        Some(tex) => {
+                            egui::Image::new((tex.id(), tile)).corner_radius(8.0).paint_at(ui, pic);
+                        }
+                        None => {
+                            ui.painter().rect_filled(pic, 8.0, theme::card());
+                            let name = file_name(&st.set.shots[i].path);
+                            let font = egui::FontId::new(12.0, egui::FontFamily::Proportional);
+                            ui.painter().text(
+                                pic.center(),
+                                egui::Align2::CENTER_CENTER,
+                                format!("Can't open\n{name}"),
+                                font,
+                                theme::error(),
+                            );
+                        }
+                    }
+                    let on = i == st.selected;
+                    let stroke = if on {
+                        egui::Stroke::new(2.0, theme::accent())
+                    } else {
+                        egui::Stroke::new(1.0, theme::line())
+                    };
+                    ui.painter().rect_stroke(pic, 8.0, stroke, egui::StrokeKind::Outside);
+                    ui.painter().text(
+                        egui::pos2(pic.center().x, pic.max.y + label_h / 2.0 + 2.0),
+                        egui::Align2::CENTER_CENTER,
+                        (i + 1).to_string(),
+                        egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                        if on { theme::accent() } else { theme::weak() },
+                    );
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        st.selected = i;
+                    }
+                }
+                let (rect, resp) = ui.allocate_exact_size(tile + egui::vec2(0.0, label_h), egui::Sense::click());
+                let pic = egui::Rect::from_min_size(rect.min, tile);
+                let hover = resp.hovered();
+                ui.painter().rect_filled(pic, 8.0, if hover { theme::card_hi() } else { theme::card() });
+                let painter = ui.painter();
+                let font = |size| egui::FontId::new(size, egui::FontFamily::Proportional);
+                painter.text(
+                    pic.center() - egui::vec2(0.0, 14.0),
+                    egui::Align2::CENTER_CENTER,
+                    "+",
+                    font(28.0),
+                    theme::weak(),
+                );
+                painter.text(
+                    pic.center() + egui::vec2(0.0, 16.0),
+                    egui::Align2::CENTER_CENTER,
+                    "Add screenshots",
+                    font(13.0),
+                    theme::weak(),
+                );
+                add = resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+            });
+        });
+        if add && let Some(files) = rfd::FileDialog::new().add_filter("Screenshots", &["png"]).pick_files() {
+            self.add_shots(files);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("handset-store-ui-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn picture(path: &Path) {
+        let img = Img { w: 54, h: 120, rgba: [30, 140, 220, 255].repeat(54 * 120) };
+        restyle::write_png(path, &img).unwrap();
+    }
+
+    fn editor(d: &Path) -> Editor {
+        let (a, b) = (d.join("a.png"), d.join("b.png"));
+        picture(&a);
+        picture(&b);
+        let (file, set) = open(vec![a.clone(), b], Style::default(), Some("obsidian".into())).unwrap();
+        let ctx = egui::Context::default();
+        let mut ed = Editor::new(&ctx, a.clone(), Source::load(&a).unwrap(), set.style.clone());
+        ed.store = Some(StoreState::new(file, set));
+        ed
+    }
+
+    fn st(ed: &Editor) -> &StoreState {
+        ed.store.as_ref().unwrap()
+    }
+
+    #[test]
+    fn a_new_set_is_saved_beside_its_first_picture_and_recordings_are_refused() {
+        let d = dir("new");
+        let ed = editor(&d);
+        assert_eq!(st(&ed).file, d.join(store::FILE_NAME));
+        assert_eq!(store::load(&st(&ed).file).unwrap().shots.len(), 2);
+        let err = open(vec![d.join("clip.mp4")], Style::default(), None).unwrap_err();
+        assert!(err.contains("clip.mp4") && err.contains("screenshots only"), "{err}");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn edits_are_saved_as_they_happen_and_undone_as_a_whole() {
+        let d = dir("undo");
+        let mut ed = editor(&d);
+        ed.store.as_mut().unwrap().set.shots[0].caption.title = "Pay in seconds".into();
+        ed.track_store_changes();
+        assert_eq!(store::load(&st(&ed).file).unwrap().shots[0].caption.title, "Pay in seconds");
+
+        // a later change, after a pause, is its own step
+        ed.store.as_mut().unwrap().last_push = Instant::now() - Duration::from_secs(1);
+        ed.style.shadow = 0;
+        ed.store.as_mut().unwrap().set.shots.swap(0, 1);
+        ed.track_store_changes();
+        ed.undo_store();
+        let s = &st(&ed).set;
+        assert_eq!(s.shots[0].caption.title, "Pay in seconds", "the order is back");
+        assert_ne!(ed.style.shadow, 0, "and the look with it");
+        ed.track_store_changes();
+        assert_eq!(store::load(&st(&ed).file).unwrap(), st(&ed).set);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn previews_are_drawn_for_every_shot_at_the_store_shape_and_only_when_something_changed() {
+        let d = dir("render");
+        let mut ed = editor(&d);
+        let ctx = egui::Context::default();
+        ed.render_store(&ctx);
+        let tex = |ed: &Editor| st(ed).textures.iter().flatten().map(|t| t.size()).collect::<Vec<_>>();
+        let t = store::preview_of(store::target("iphone-6.9").unwrap(), PREVIEW_H);
+        assert_eq!(tex(&ed), vec![[t.size.0 as usize, t.size.1 as usize]; 2]);
+        let drawn = st(&ed).drawn.clone();
+        ed.render_store(&ctx);
+        assert!(st(&ed).drawn == drawn);
+        ed.store.as_mut().unwrap().preview = "play-phone";
+        ed.render_store(&ctx);
+        let p = store::preview_of(store::target("play-phone").unwrap(), PREVIEW_H);
+        assert_eq!(tex(&ed)[0], [p.size.0 as usize, p.size.1 as usize]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_missing_picture_leaves_a_gap_not_a_failure() {
+        let d = dir("missing");
+        let mut ed = editor(&d);
+        std::fs::remove_file(d.join("b.png")).unwrap();
+        ed.store.as_mut().unwrap().screens.clear();
+        ed.store.as_mut().unwrap().phones.clear();
+        ed.render_store(&egui::Context::default());
+        assert!(st(&ed).textures[0].is_some() && st(&ed).textures[1].is_none());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+}

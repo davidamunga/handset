@@ -52,11 +52,13 @@ fn window_icon() -> Option<egui::IconData> {
     Some(egui::IconData { rgba, width, height })
 }
 
-pub fn run(path: PathBuf, style: Style) -> Result<(), String> {
-    let source = Source::load(&path)?;
-    let opts = eframe::NativeOptions {
+mod store_mode;
+pub use store_mode::run_store;
+
+fn options(title: &str) -> eframe::NativeOptions {
+    eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Handset Style")
+            .with_title(title)
             .with_inner_size([960.0, 700.0])
             .with_min_inner_size(MIN_SIZE)
             .with_max_inner_size(MAX_SIZE)
@@ -65,10 +67,14 @@ pub fn run(path: PathBuf, style: Style) -> Result<(), String> {
             .with_titlebar_shown(false)
             .with_icon(window_icon().unwrap_or_default()),
         ..Default::default()
-    };
+    }
+}
+
+pub fn run(path: PathBuf, style: Style) -> Result<(), String> {
+    let source = Source::load(&path)?;
     eframe::run_native(
         "Handset Style",
-        opts,
+        options("Handset Style"),
         Box::new(move |cc| {
             // the Dock icon is separate from the window icon on macOS
             #[cfg(target_os = "macos")]
@@ -691,6 +697,8 @@ struct Editor {
     last_push: Instant,
     status: Option<Result<PathBuf, String>>,
     video: Option<VideoState>,
+    /// A set of store screenshots being made, when the editor was opened with `--store`.
+    store: Option<store_mode::StoreState>,
 }
 
 /// An export in progress: its result when it finishes, and its progress and cancel switch.
@@ -775,6 +783,7 @@ impl Editor {
             last_push: Instant::now(),
             status: None,
             video,
+            store: None,
         };
         ed.ensure_image();
         ed
@@ -1203,19 +1212,30 @@ impl Editor {
         let mut changed = false;
         card(ui, |ui| {
             section_title(ui, "LAYOUT");
-            changed |= slider_row(ui, "Padding", &mut self.style.padding, crate::style::MAX_PADDING, "%");
+            // a store screenshot's size and margins come from the store
+            if self.store.is_none() {
+                changed |= slider_row(ui, "Padding", &mut self.style.padding, crate::style::MAX_PADDING, "%");
+            }
             if !self.matte {
                 changed |= slider_row(ui, "Corner radius", &mut self.style.radius, crate::style::MAX_RADIUS, "%");
             }
             changed |= slider_row(ui, "Shadow", &mut self.style.shadow, 100, "");
         });
+        let bleeding = self.store.as_ref().is_some_and(|s| s.set.bleed);
         card(ui, |ui| {
             section_title(ui, "TILT");
+            if bleeding {
+                ui.label(egui::RichText::new("Off while the phone runs off the edge.").color(theme::weak()));
+                return;
+            }
             let t = &mut self.style.tilt;
             changed |= signed_slider_row(ui, "Turn", &mut t.yaw, crate::tilt::MAX_YAW);
             changed |= signed_slider_row(ui, "Lean", &mut t.pitch, crate::tilt::MAX_PITCH);
             changed |= signed_slider_row(ui, "Roll", &mut t.roll, crate::tilt::MAX_ROLL);
         });
+        if self.store.is_some() {
+            return changed;
+        }
         card(ui, |ui| {
             section_title(ui, "ASPECT RATIO");
             ui.horizontal(|ui| {
@@ -1291,6 +1311,28 @@ impl Editor {
             }
             None => {}
         }
+    }
+
+    /// The single picture being styled, centred.
+    fn preview_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        if self.style_dirty || self.frame_dirty {
+            self.render_preview(ctx);
+        }
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::bg())).show(ui, |ui| {
+            let area = ui.max_rect();
+            let Some(t) = &self.texture else { return };
+            let avail = egui::vec2(area.width() - 56.0, area.height() - TOP - 24.0);
+            let size = t.size_vec2();
+            let scale = (avail.x / size.x).min(avail.y / size.y).clamp(0.05, 1.5);
+            let shown = size * scale;
+            let centre = egui::pos2(area.center().x, area.min.y + TOP + (area.height() - TOP) / 2.0);
+            let rect = egui::Rect::from_center_size(centre, shown);
+            if self.style.background == Background::None && !self.is_video() {
+                checkerboard(ui.painter(), rect);
+            }
+            ui.put(rect, egui::Image::new((t.id(), shown)).corner_radius(10.0));
+            ui.painter().rect_stroke(rect, 10.0, egui::Stroke::new(1.0, theme::line()), egui::StrokeKind::Outside);
+        });
     }
 
     fn transport(&mut self, ui: &mut egui::Ui) {
@@ -1369,23 +1411,29 @@ impl eframe::App for Editor {
             }
         }
         self.poll_player();
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        // while a text field has the keyboard, its keys are for the text
+        let typing = ctx.egui_wants_keyboard_input();
+        if !typing && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        if self.is_video() && ctx.input(|i| i.key_pressed(egui::Key::Space)) {
+        if !typing && self.is_video() && ctx.input(|i| i.key_pressed(egui::Key::Space)) {
             self.toggle_play();
         }
-        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Z))
-            && let Some(prev) = self.history.pop()
-        {
+        let undo = !typing && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Z));
+        if undo && self.store.is_some() {
+            self.undo_store();
+        } else if undo && let Some(prev) = self.history.pop() {
             self.style = prev.clone();
             self.snapshot = prev;
             self.tab = tab_of(&self.style.background);
             self.ensure_image();
             self.style_dirty = true;
         }
-        // a capture dropped on the window opens in an editor of its own
-        if let Some(path) = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) {
+        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        if self.store.is_some() && !dropped.is_empty() {
+            self.add_shots(dropped);
+        } else if let Some(path) = dropped.into_iter().next() {
+            // a capture dropped on the window opens in an editor of its own
             let exe = std::env::current_exe().unwrap_or_else(|_| "handset".into());
             let _ = crate::tools::command(exe).arg("--edit").arg(path).spawn();
         }
@@ -1399,10 +1447,17 @@ impl eframe::App for Editor {
                 ui.add_space(TOP);
                 egui::Panel::bottom("export").show_separator_line(false).frame(egui::Frame::NONE).show(ui, |ui| {
                     ui.add_space(8.0);
-                    self.export_area(ui, &ctx);
+                    if self.store.is_some() {
+                        self.store_status(ui);
+                    } else {
+                        self.export_area(ui, &ctx);
+                    }
                     ui.add_space(14.0);
                 });
                 egui::ScrollArea::vertical().show(ui, |ui| {
+                    if self.store.is_some() {
+                        self.store_cards(ui);
+                    }
                     let mut changed = self.presets_card(ui);
                     changed |= self.background_card(ui);
                     changed |= self.layout_card(ui);
@@ -1411,8 +1466,11 @@ impl eframe::App for Editor {
                     }
                     self.style_dirty |= changed;
                 });
-                // remember the look before a change, a burst of slider moves counting as one
-                if self.style != self.snapshot {
+                // remember the look before a change, a burst of slider moves counting as one; a store set
+                // remembers everything about the set instead
+                if self.store.is_some() {
+                    self.track_store_changes();
+                } else if self.style != self.snapshot {
                     if self.last_push.elapsed() > Duration::from_millis(400) {
                         self.history.push(self.snapshot.clone());
                         self.history.truncate(200);
@@ -1428,24 +1486,12 @@ impl eframe::App for Editor {
                 .frame(egui::Frame::new().fill(theme::bg()).inner_margin(egui::Margin::symmetric(20, 0)))
                 .show(ui, |ui| self.transport(ui));
         }
-        if self.style_dirty || self.frame_dirty {
-            self.render_preview(&ctx);
+        if self.store.is_some() {
+            self.render_store(&ctx);
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::bg())).show(ui, |ui| self.strip(ui));
+        } else {
+            self.preview_panel(ui, &ctx);
         }
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::bg())).show(ui, |ui| {
-            let area = ui.max_rect();
-            let Some(t) = &self.texture else { return };
-            let avail = egui::vec2(area.width() - 56.0, area.height() - TOP - 24.0);
-            let size = t.size_vec2();
-            let scale = (avail.x / size.x).min(avail.y / size.y).clamp(0.05, 1.5);
-            let shown = size * scale;
-            let centre = egui::pos2(area.center().x, area.min.y + TOP + (area.height() - TOP) / 2.0);
-            let rect = egui::Rect::from_center_size(centre, shown);
-            if self.style.background == Background::None && !self.is_video() {
-                checkerboard(ui.painter(), rect);
-            }
-            ui.put(rect, egui::Image::new((t.id(), shown)).corner_radius(10.0));
-            ui.painter().rect_stroke(rect, 10.0, egui::Stroke::new(1.0, theme::line()), egui::StrokeKind::Outside);
-        });
 
         {
             // the title bar is hidden: draw the file name there, and let the strip drag the window

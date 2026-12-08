@@ -1,6 +1,6 @@
 # Plan: store screenshot sets
 
-Status: phase 1 done (`text.rs`, `store.rs` and their tests); phase 2 next.
+Status: phases 1 and 2 done; phase 3 (export) next.
 
 Turn a few captures into screenshots ready for the App Store and Google Play: exact sizes, no alpha,
 a caption on each, one look across the set, written in a folder layout the stores and fastlane expect.
@@ -168,6 +168,18 @@ disconnect and on quit, per the rule that changes to the phone are restored.
   hairline of background showed between screen and frame.
 - The caption sits 15% of the band towards the phone rather than in the band's middle.
 - `store.rs` carries `#![allow(dead_code)]` until the editor uses it in phase 2; remove it then.
+
+## Notes from phase 2
+
+- The flag is `handset --store [store.json | png...]`, not `--edit --store`: `--edit` takes one file and
+  this takes several. With nothing after it, a file picker asks for pictures or a set file. Update the ways-in
+  section to match.
+- Shots are reordered with arrow buttons on the selected shot, not by dragging; dragging can come later.
+- The store-mode code is a child module, `src/editor/store_mode.rs`, so `editor.rs` keeps only small hooks.
+- Previews are drawn 760 px tall from screens shrunk to 1000 px, and only redrawn when the set, the previewed
+  store or the background picture changes.
+- The bottom of the panel says where the set is saved; the Export button arrives in phase 3.
+- `json::Json::as_array` is no longer test-only.
 
 ## Tests
 

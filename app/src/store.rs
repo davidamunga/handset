@@ -6,13 +6,14 @@
 //! the whole set ([`phone_height`]), draws the background and the caption, and leaves no transparency,
 //! which neither store accepts. [`validate`] says what would be rejected or look poor.
 
-// Not used by the app until the editor's store mode lands.
+// validate and the size checks are not used by the app until export lands (phase 3).
 #![allow(dead_code)]
 
 use crate::frame::Bezel;
+use crate::json::{Json, obj};
 use crate::style::{Background, DARK, Img, Layout, Style, downscale, rounded_cover};
 use crate::text::{self, Weight};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Store {
@@ -29,7 +30,7 @@ impl Store {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Target {
     pub id: &'static str,
     pub store: Store,
@@ -133,6 +134,91 @@ impl Default for Set {
             targets: TARGETS.iter().filter(|t| t.id != "ipad-13").map(|t| t.id.to_string()).collect(),
         }
     }
+}
+
+/// The same target drawn smaller, `height` pixels tall, for a preview. Captions and margins are proportions
+/// of the canvas, so it looks the same.
+pub fn preview_of(t: &Target, height: u32) -> Target {
+    let w = (t.size.0 as f32 * height as f32 / t.size.1 as f32).round() as u32;
+    Target { size: (w.max(1), height.max(1)), ..*t }
+}
+
+// ---- the set file -------------------------------------------------------------------------------------
+
+/// The name a new set is saved under, in the folder of its first picture.
+pub const FILE_NAME: &str = "store.json";
+
+/// Read a set file. Shot paths are relative to the file's folder unless written in full.
+pub fn load(path: &Path) -> Result<Set, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bad = |what: &str| format!("{}: {what}", path.display());
+    let j = Json::parse(&text).map_err(|e| bad(&e))?;
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let str_of = |v: &Json, key: &str| v.get(key).and_then(Json::as_str).unwrap_or_default().to_string();
+    let shots = j
+        .get("shots")
+        .and_then(Json::as_array)
+        .ok_or_else(|| bad("no \"shots\" list"))?
+        .iter()
+        .map(|v| {
+            let p = PathBuf::from(v.get("path").and_then(Json::as_str).ok_or_else(|| bad("a shot has no path"))?);
+            let path = if p.is_absolute() { p } else { dir.join(p) };
+            Ok(Shot { path, caption: Caption { title: str_of(v, "title"), subtitle: str_of(v, "subtitle") } })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let mut set = Set { shots, ..Set::default() };
+    if let Some(spec) = j.get("style").and_then(Json::as_str) {
+        set.style = Style::parse(spec).ok_or_else(|| bad("the style can't be read"))?;
+    }
+    set.frame = j.get("frame").and_then(Json::as_str).map(str::to_string);
+    set.placement =
+        if j.get("placement").and_then(Json::as_str) == Some("bottom") { Placement::Bottom } else { Placement::Top };
+    set.bleed = j.get("bleed").and_then(Json::as_bool).unwrap_or(false);
+    set.panorama = j.get("panorama").and_then(Json::as_bool).unwrap_or(false);
+    if let Some(ts) = j.get("targets").and_then(Json::as_array) {
+        set.targets =
+            ts.iter().filter_map(Json::as_str).filter(|id| target(id).is_some()).map(str::to_string).collect();
+    }
+    Ok(set)
+}
+
+/// Write a set file, replacing it whole so a crash never leaves half a file.
+pub fn save(path: &Path, set: &Set) -> Result<(), String> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let shot = |s: &Shot| {
+        let p = s.path.strip_prefix(dir).unwrap_or(&s.path);
+        obj([
+            ("path", p.to_string_lossy().into_owned().into()),
+            ("title", s.caption.title.clone().into()),
+            ("subtitle", s.caption.subtitle.clone().into()),
+        ])
+    };
+    let doc = obj([
+        ("version", 1i64.into()),
+        ("shots", Json::Arr(set.shots.iter().map(shot).collect())),
+        ("style", set.style.to_spec().into()),
+        ("frame", set.frame.clone().map_or(Json::Null, Json::from)),
+        ("placement", if set.placement == Placement::Bottom { "bottom" } else { "top" }.into()),
+        ("bleed", set.bleed.into()),
+        ("panorama", set.panorama.into()),
+        ("targets", Json::Arr(set.targets.iter().map(|t| t.clone().into()).collect())),
+    ]);
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, doc.write())
+        .and_then(|_| std::fs::rename(&tmp, path))
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Where a new set for these pictures is saved: beside the first one, never over another set.
+pub fn new_file_for(first: &Path) -> PathBuf {
+    let dir = first.parent().unwrap_or(Path::new("."));
+    let mut path = dir.join(FILE_NAME);
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("store-{n}.json"));
+        n += 1;
+    }
+    path
 }
 
 // Proportions of the canvas.
@@ -802,5 +888,42 @@ mod tests {
         assert!(none.iter().any(|i| i.level == Level::Error && i.shot.is_none()), "{none:?}");
         let many: Vec<_> = (0..4).map(|_| check()).collect();
         assert!(validate(&SMALL, &many).iter().any(|i| i.level == Level::Error && i.text.contains("1 to 3")));
+    }
+
+    #[test]
+    fn a_set_file_round_trips_with_paths_relative_to_it() {
+        let dir = std::env::temp_dir().join(format!("handset-store-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(FILE_NAME);
+        let set = Set {
+            shots: vec![
+                Shot { path: dir.join("a.png"), caption: caption("Pay \"fast\"") },
+                Shot { path: "/elsewhere/b.png".into(), caption: Caption::default() },
+            ],
+            style: Style { background: Background::Wallpaper(0), padding: 0, ..Style::default() },
+            frame: Some("obsidian".into()),
+            placement: Placement::Bottom,
+            bleed: true,
+            panorama: true,
+            targets: vec!["play-phone".into()],
+        };
+        save(&file, &set).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("\"path\":\"a.png\""), "{text}");
+        assert_eq!(load(&file).unwrap(), set);
+        assert_eq!(new_file_for(&dir.join("a.png")), dir.join("store-2.json"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_broken_set_file_says_what_is_wrong() {
+        let dir = std::env::temp_dir().join(format!("handset-store-bad-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(FILE_NAME);
+        std::fs::write(&file, "{\"shots\": 3}").unwrap();
+        assert!(load(&file).unwrap_err().contains("shots"));
+        std::fs::write(&file, "{\"shots\": [], \"targets\": [\"nope\", \"ipad-13\"]}").unwrap();
+        assert_eq!(load(&file).unwrap().targets, vec!["ipad-13".to_string()]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
