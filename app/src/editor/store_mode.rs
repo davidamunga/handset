@@ -232,6 +232,18 @@ impl Editor {
             let Some(phone) = st.phones.get(&shot.path) else {
                 st.textures[i] = None;
                 missing.push(i);
+                // a stand-in with nothing wrong, so later shots keep their numbers and the set-wide checks
+                // (counts, the frame) still run; the missing file has its own error below
+                checks.push(Check {
+                    size: full.size,
+                    opaque: true,
+                    upscale: 1.0,
+                    title_lines: 0,
+                    subtitle_lines: 0,
+                    contrast: f32::INFINITY,
+                    own_frame: false,
+                    android,
+                });
                 continue;
             };
             let r = store::render(phone, &shot.caption, &st.set, (i, n), &t, h, image.map(|(_, img)| img));
@@ -255,7 +267,7 @@ impl Editor {
                 text: format!("Shot {} can't be opened ({}).", i + 1, file_name(&st.set.shots[i].path)),
             })
             .collect();
-        issues.extend(store::validate(full, &checks).into_iter().filter(|i| i.shot.is_some() || missing.is_empty()));
+        issues.extend(store::validate(full, &checks));
         // the other stores' counts, which the preview does not show
         let others: Vec<_> =
             st.set.targets.iter().filter_map(|id| store::target(id)).filter(|t| t.id != full.id).collect();
