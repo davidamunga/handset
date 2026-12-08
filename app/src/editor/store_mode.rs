@@ -2,14 +2,18 @@
 //! shown side by side as the store will show them, each with its caption, all on one look. The set is
 //! saved to its file on every change; [`crate::store`] draws the pictures.
 
-use super::{Editor, Source, TOP, card, chip, section_title, segmented, tab_of, theme};
+use super::{Editor, Source, TOP, card, chip, section_title, segmented, semibold, tab_of, theme};
 use crate::frame::{self, Bezel};
 use crate::restyle;
-use crate::store::{self, Caption, Phone, Placement, Set, Shot, TARGETS};
+use crate::restyle::Control;
+use crate::store::{self, Caption, Check, Exported, Issue, Level, Phone, Placement, Set, Shot, TARGETS};
 use crate::style::{Img, Style, downscale};
 use eframe::egui;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 /// Previews are drawn this many pixels tall, whatever the target.
@@ -84,8 +88,9 @@ pub(super) struct StoreState {
     pub(super) set: Set,
     /// The set as last written to its file.
     saved: Set,
-    /// Each picture shrunk for previews, or why it could not be read.
-    screens: HashMap<PathBuf, Result<Img, String>>,
+    /// Each picture shrunk for previews with how much it was shrunk (full height over preview height), or why
+    /// it could not be read.
+    screens: HashMap<PathBuf, Result<(Img, f32), String>>,
     /// Each picture framed and turned, for the look in `phones_for`.
     phones: HashMap<PathBuf, Phone>,
     phones_for: Option<(String, u32, bool, Option<String>)>,
@@ -101,7 +106,14 @@ pub(super) struct StoreState {
     snapshot: Set,
     last_push: Instant,
     error: Option<String>,
+    /// What the previewed store would reject or show poorly, worked out with the previews.
+    issues: Vec<Issue>,
+    export: Option<Running>,
+    exported: Option<Result<Exported, String>>,
 }
+
+/// An export on its own thread: its answer, and how to follow or stop it.
+type Running = (Receiver<Result<Exported, String>>, Arc<Control>);
 
 impl StoreState {
     fn new(file: PathBuf, set: Set) -> Self {
@@ -123,6 +135,9 @@ impl StoreState {
             history: Vec::new(),
             last_push: Instant::now(),
             error: None,
+            issues: Vec::new(),
+            export: None,
+            exported: None,
         }
     }
 
@@ -131,16 +146,16 @@ impl StoreState {
         format!("{} \u{b7} {n} screenshot{}", file_name(&self.file), if n == 1 { "" } else { "s" })
     }
 
-    fn screen(&mut self, path: &Path) -> Result<&Img, String> {
+    fn screen(&mut self, path: &Path) -> Result<&(Img, f32), String> {
         self.screens
             .entry(path.to_path_buf())
             .or_insert_with(|| {
                 let img = restyle::read_png(path)?;
                 if img.h <= SOURCE_H {
-                    return Ok(img);
+                    return Ok((img, 1.0));
                 }
                 let w = ((img.w as f32 * SOURCE_H as f32 / img.h as f32).round() as u32).max(1);
-                Ok(downscale(&img, (w, SOURCE_H)))
+                Ok((downscale(&img, (w, SOURCE_H)), img.h as f32 / SOURCE_H as f32))
             })
             .as_ref()
             .map_err(Clone::clone)
@@ -167,7 +182,7 @@ impl StoreState {
             if self.phones.contains_key(&path) {
                 continue;
             }
-            let Ok(screen) = self.screen(&path).cloned() else { continue };
+            let Ok((screen, _)) = self.screen(&path).cloned() else { continue };
             let phone = store::prepare(&screen, self.bezel.as_ref(), &self.set);
             self.phones.insert(path, phone);
         }
@@ -190,20 +205,59 @@ impl Editor {
         let sizes: Vec<(u32, u32)> =
             st.set.shots.iter().filter_map(|s| st.phones.get(&s.path)).map(|p| (p.img.w, p.img.h)).collect();
         let h = store::phone_height(&sizes, &t, &st.set);
+        // the full-size phone height, from each picture's full size, for how much the export enlarges it
+        let shrunk = |p: &Path| st.screens.get(p).and_then(|s| s.as_ref().ok()).map_or(1.0, |s| s.1);
+        let full_sizes: Vec<(u32, u32)> = st
+            .set
+            .shots
+            .iter()
+            .filter_map(|s| st.phones.get(&s.path).map(|p| (p, shrunk(&s.path))))
+            .map(|(p, k)| ((p.img.w as f32 * k) as u32, (p.img.h as f32 * k) as u32))
+            .collect();
+        let full_h = store::phone_height(&full_sizes, full, &st.set);
+        let android = store::android_frame(&st.set);
+        let (mut checks, mut missing) = (Vec::new(), Vec::new());
         let n = st.set.shots.len();
         st.textures.resize_with(n, || None);
         for (i, shot) in st.set.shots.iter().enumerate() {
             let Some(phone) = st.phones.get(&shot.path) else {
                 st.textures[i] = None;
+                missing.push(i);
                 continue;
             };
             let r = store::render(phone, &shot.caption, &st.set, (i, n), &t, h, image.map(|(_, img)| img));
+            checks.push(Check {
+                size: full.size,
+                opaque: true,
+                upscale: full_h as f32 / (phone.img.h as f32 * shrunk(&shot.path)),
+                ..Check::of(&r, phone.own_frame, android)
+            });
             let pic = egui::ColorImage::from_rgba_unmultiplied([r.img.w as usize, r.img.h as usize], &r.img.rgba);
             match &mut st.textures[i] {
                 Some(tex) => tex.set(pic, egui::TextureOptions::LINEAR),
                 slot => *slot = Some(ctx.load_texture(format!("shot-{i}"), pic, egui::TextureOptions::LINEAR)),
             }
         }
+        let mut issues: Vec<Issue> = missing
+            .iter()
+            .map(|&i| Issue { level: Level::Error, shot: Some(i), text: format!("Shot {} can't be opened.", i + 1) })
+            .collect();
+        issues.extend(store::validate(full, &checks).into_iter().filter(|i| i.shot.is_some() || missing.is_empty()));
+        // the other stores' counts, which the preview does not show
+        let others: Vec<_> =
+            st.set.targets.iter().filter_map(|id| store::target(id)).filter(|t| t.id != full.id).collect();
+        for t in &others {
+            issues.extend(store::count_issue(t, n));
+        }
+        // nor the App Store's frame warning while Play is previewed
+        if full.store != store::Store::AppStore
+            && store::android_frame(&st.set)
+            && others.iter().any(|t| t.store == store::Store::AppStore)
+        {
+            let text = store::ANDROID_FRAME.to_string();
+            issues.push(Issue { level: Level::Warning, shot: None, text });
+        }
+        st.issues = issues;
         st.drawn = Some(key);
     }
 
@@ -381,16 +435,100 @@ impl Editor {
         });
     }
 
-    /// Where the set is saved, and anything that went wrong.
+    /// What the previewed store would say, the export, and where the set is saved.
     pub(super) fn store_status(&mut self, ui: &mut egui::Ui) {
-        let Some(st) = self.store.as_ref() else { return };
+        let Some(st) = self.store.as_mut() else { return };
+        if let Some((rx, _)) = &st.export {
+            match rx.try_recv() {
+                // a cancelled export is not an error worth showing
+                Ok(result) => {
+                    st.exported = result.map_or_else(|e| (e != "Cancelled").then_some(Err(e)), |x| Some(Ok(x)));
+                    st.export = None;
+                }
+                Err(_) => ui.ctx().request_repaint_after(Duration::from_millis(100)),
+            }
+        }
         if let Some(e) = &st.error {
             ui.colored_label(theme::error(), e);
         }
-        ui.label(egui::RichText::new("Changes are saved as you go.").size(11.5).color(theme::weak()));
+        let shown = 4;
+        let preview = store::target(st.preview).map_or("", |t| short(t));
+        if st.issues.is_empty() {
+            ui.label(egui::RichText::new(format!("Ready for {preview}.")).size(11.5).color(theme::weak()));
+        }
+        for issue in st.issues.iter().take(shown) {
+            let colour = if issue.level == Level::Error { theme::error() } else { theme::weak() };
+            ui.add(egui::Label::new(egui::RichText::new(&issue.text).size(11.5).color(colour)).wrap());
+        }
+        if st.issues.len() > shown {
+            let more = format!("and {} more", st.issues.len() - shown);
+            ui.label(egui::RichText::new(more).size(11.5).color(theme::weak()));
+        }
+        ui.add_space(6.0);
+
+        let files = st.set.shots.len() * st.set.targets.len();
+        let busy = st.export.is_some();
+        let label = if busy { "Exporting..." } else { "Export" };
+        let button =
+            egui::Button::new(egui::RichText::new(label).size(14.5).family(semibold()).color(theme::on_accent()))
+                .fill(theme::accent())
+                .corner_radius(11)
+                .min_size(egui::vec2(ui.available_width(), 40.0));
+        let hint = if files == 0 {
+            "Choose a store to export for".to_string()
+        } else {
+            format!("{files} pictures, into the folder {}", file_name(&store::export_dir(&st.file)))
+        };
+        ui.label(egui::RichText::new(hint).size(11.5).color(theme::weak()));
+        if ui.add_enabled(!busy && files > 0, button).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            let (tx, rx) = channel();
+            let control = Arc::new(Control::default());
+            let (set, dir, job, ctx) = (st.set.clone(), store::export_dir(&st.file), control.clone(), ui.ctx().clone());
+            std::thread::spawn(move || {
+                let _ = tx.send(store::export(&set, &dir, &job));
+                ctx.request_repaint();
+            });
+            st.export = Some((rx, control));
+            st.exported = None;
+        }
+        if let Some((_, control)) = &st.export {
+            ui.horizontal(|ui| {
+                let p = control.progress.load(Ordering::Relaxed) as f32 / 1000.0;
+                ui.add(egui::ProgressBar::new(p).desired_width(ui.available_width() - 64.0).fill(theme::accent()));
+                if ui.link("Cancel").clicked() {
+                    control.cancel.store(true, Ordering::Relaxed);
+                }
+            });
+        }
+        match &st.exported {
+            Some(Ok(x)) => {
+                egui::Frame::new()
+                    .fill(theme::accent_dim())
+                    .corner_radius(10)
+                    .inner_margin(egui::Margin::same(10))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(egui::RichText::new("Exported").family(semibold()).color(theme::accent()));
+                        ui.label(egui::RichText::new(format!("{} pictures", x.files.len())).size(12.0));
+                        for (t, issue) in x.issues.iter().filter(|(_, i)| i.level == Level::Error).take(3) {
+                            let text = format!("{}: {}", short(t), issue.text);
+                            ui.add(egui::Label::new(egui::RichText::new(text).size(11.5).color(theme::error())).wrap());
+                        }
+                        if ui.link("Show in folder").clicked() {
+                            crate::capture::reveal(&x.dir);
+                        }
+                    });
+            }
+            Some(Err(e)) => {
+                ui.colored_label(theme::error(), e);
+            }
+            None => {}
+        }
+        ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(file_name(&st.file)).size(12.0));
-            if ui.link("Show in folder").clicked() {
+            let saved = format!("Saved as you go to {}", file_name(&st.file));
+            ui.label(egui::RichText::new(saved).size(11.5).color(theme::weak()));
+            if ui.link("Show").clicked() {
                 crate::capture::reveal(&st.file);
             }
         });

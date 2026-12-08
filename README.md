@@ -250,6 +250,13 @@ Your original is kept. Click **EDIT** on the toast after a capture is saved (or
 **Recent Captures > Edit Style...**) to open the editor, or turn on
 **Recording > Save a styled copy of each capture**. The guide is in [docs/styling.md](docs/styling.md).
 
+### Store screenshots
+
+Turn screenshots into a set for the App Store and Google Play: a caption on each, one look and device frame
+across the set, at each store's exact size, checked as you work and exported as RGB PNGs. Run
+`handset --store a.png b.png`, or choose **Recent Captures > Add to Store Set...**. The guide is in
+[docs/store-screenshots.md](docs/store-screenshots.md).
+
 ### Sharing in a browser
 
 Right-click the phone and choose **Share > Share in a Browser...** to get a link. Anyone on the same network who

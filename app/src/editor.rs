@@ -1311,6 +1311,14 @@ impl Editor {
             }
             None => {}
         }
+        if self.video.is_none() {
+            ui.add_space(4.0);
+            let link = ui.link(egui::RichText::new("Add to a store screenshot set").size(12.0));
+            if link.on_hover_text("Captions, sizes and checks for the App Store and Google Play").clicked() {
+                let exe = std::env::current_exe().unwrap_or_else(|_| "handset".into());
+                let _ = crate::tools::command(exe).arg("--store-add").arg(&self.path).spawn();
+            }
+        }
     }
 
     /// The single picture being styled, centred.

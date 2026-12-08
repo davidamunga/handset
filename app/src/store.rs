@@ -6,9 +6,6 @@
 //! the whole set ([`phone_height`]), draws the background and the caption, and leaves no transparency,
 //! which neither store accepts. [`validate`] says what would be rejected or look poor.
 
-// validate and the size checks are not used by the app until export lands (phase 3).
-#![allow(dead_code)]
-
 use crate::frame::Bezel;
 use crate::json::{Json, obj};
 use crate::style::{Background, DARK, Img, Layout, Style, downscale, rounded_cover};
@@ -458,65 +455,238 @@ pub struct Issue {
 }
 
 /// What is known about one shot of a set, for [`validate`].
-pub struct Check<'a> {
-    pub rendered: &'a Rendered,
+#[derive(Clone, Copy, Debug)]
+pub struct Check {
+    pub size: (u32, u32),
+    /// Every pixel is opaque.
+    pub opaque: bool,
+    pub upscale: f32,
+    pub title_lines: usize,
+    pub subtitle_lines: usize,
+    pub contrast: f32,
     pub own_frame: bool,
-    /// Captured from an Android phone.
+    /// Shown in an Android phone's frame.
     pub android: bool,
 }
 
+impl Check {
+    pub fn of(r: &Rendered, own_frame: bool, android: bool) -> Self {
+        Self {
+            size: (r.img.w, r.img.h),
+            opaque: r.img.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255),
+            upscale: r.upscale,
+            title_lines: r.title_lines,
+            subtitle_lines: r.subtitle_lines,
+            contrast: r.contrast,
+            own_frame,
+            android,
+        }
+    }
+}
+
+/// The store takes between `min` and `max` screenshots of a size.
+pub fn count_issue(t: &Target, n: usize) -> Option<Issue> {
+    let range = if t.min == t.max { t.min.to_string() } else { format!("{} to {}", t.min, t.max) };
+    (!(t.min..=t.max).contains(&n)).then(|| Issue {
+        level: Level::Error,
+        shot: None,
+        text: format!("{} {} needs {range} screenshots; this set has {n}.", t.store.name(), t.label),
+    })
+}
+
+/// Said once for an App Store target when the set's frame is an Android phone.
+pub const ANDROID_FRAME: &str = "The phone frame is an Android phone; Apple expects the app running on iOS.";
+
 /// What would be rejected (errors) or look poor (warnings) in a set drawn for `t`.
 pub fn validate(t: &Target, shots: &[Check]) -> Vec<Issue> {
-    let mut out = Vec::new();
+    let mut out: Vec<Issue> = count_issue(t, shots.len()).into_iter().collect();
     let mut add = |level, shot: Option<usize>, text: String| out.push(Issue { level, shot, text });
-    if !(t.min..=t.max).contains(&shots.len()) {
-        let range = if t.min == t.max { t.min.to_string() } else { format!("{} to {}", t.min, t.max) };
-        add(
-            Level::Error,
-            None,
-            format!("{} {} needs {range} screenshots; this set has {}.", t.store.name(), t.label, shots.len()),
-        );
-    }
     for (i, c) in shots.iter().enumerate() {
-        let (n, img) = (i + 1, &c.rendered.img);
+        let n = i + 1;
         let s = Some(i);
-        if (img.w, img.h) != t.size {
-            add(Level::Error, s, format!("Shot {n} is {} × {}, not {} × {}.", img.w, img.h, t.size.0, t.size.1));
+        if c.size != t.size {
+            add(Level::Error, s, format!("Shot {n} is {} × {}, not {} × {}.", c.size.0, c.size.1, t.size.0, t.size.1));
         }
-        if img.rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 255) {
+        if !c.opaque {
             add(Level::Error, s, format!("Shot {n} has see-through pixels, which the stores don't accept."));
         }
-        if c.rendered.upscale > MAX_UPSCALE {
+        if c.upscale > MAX_UPSCALE {
             add(
                 Level::Warning,
                 s,
                 format!(
                     "Shot {n} is enlarged {:.1}×, so it may look soft. Capture on a sharper phone, or without --max-size.",
-                    c.rendered.upscale
+                    c.upscale
                 ),
             );
         }
-        if c.rendered.title_lines > MAX_LINES {
+        if c.title_lines > MAX_LINES {
             add(Level::Warning, s, format!("Shot {n}'s title doesn't fit in two lines."));
         }
-        if c.rendered.subtitle_lines > MAX_LINES {
+        if c.subtitle_lines > MAX_LINES {
             add(Level::Warning, s, format!("Shot {n}'s subtitle doesn't fit in two lines."));
         }
-        if c.rendered.contrast < MIN_CONTRAST {
-            add(
-                Level::Warning,
-                s,
-                format!("Shot {n}'s caption is hard to read (contrast {:.1}:1).", c.rendered.contrast),
-            );
-        }
-        if c.android && t.store == Store::AppStore {
-            add(Level::Warning, s, format!("Shot {n} is from an Android phone; Apple expects the app running on iOS."));
+        if c.contrast < MIN_CONTRAST {
+            add(Level::Warning, s, format!("Shot {n}'s caption is hard to read (contrast {:.1}:1).", c.contrast));
         }
         if c.own_frame {
             add(Level::Warning, s, format!("Shot {n} was saved with its own frame, so it may not match the others."));
         }
     }
+    // the set's frame, so said once rather than for every shot
+    if t.store == Store::AppStore && shots.iter().any(|c| c.android) {
+        let text = ANDROID_FRAME.to_string();
+        add(Level::Warning, None, text);
+    }
     out
+}
+
+// ---- export -------------------------------------------------------------------------------------------
+
+/// What an export wrote, and what to tell about it, per target.
+pub struct Exported {
+    pub dir: PathBuf,
+    pub files: Vec<PathBuf>,
+    pub issues: Vec<(&'static Target, Issue)>,
+}
+
+/// Where a set's pictures go when no folder is given: a folder named after the set file, beside it.
+pub fn export_dir(file: &Path) -> PathBuf {
+    file.with_extension("")
+}
+
+fn store_folder(s: Store) -> &'static str {
+    match s {
+        Store::AppStore => "app-store",
+        Store::Play => "google-play",
+    }
+}
+
+/// The set's frame looks like an Android phone.
+pub fn android_frame(set: &Set) -> bool {
+    set.frame.as_deref().is_some_and(|f| !crate::frame::is_ios(f))
+}
+
+/// Draw every shot for every chosen target at full size and write them as
+/// `<dir>/<app-store|google-play>/<target>/01.png ...`, replacing an earlier export there.
+pub fn export(set: &Set, dir: &Path, control: &crate::restyle::Control) -> Result<Exported, String> {
+    use std::sync::atomic::Ordering;
+    let targets: Vec<&'static Target> = set.targets.iter().filter_map(|id| target(id)).collect();
+    if targets.is_empty() {
+        return Err("Choose at least one store to export for.".into());
+    }
+    if set.shots.is_empty() {
+        return Err("This set has no screenshots yet.".into());
+    }
+    let bezel = set.frame.as_deref().map(crate::frame::load).transpose()?;
+    let image = crate::restyle::load_background(&set.style)?;
+    let n = set.shots.len();
+    let steps = (n + targets.len() * n) as u32;
+    let mut done = 0u32;
+    let mut step = || {
+        done += 1;
+        control.progress.store(done * 1000 / steps, Ordering::Relaxed);
+        if control.cancel.load(Ordering::Relaxed) { Err("Cancelled".to_string()) } else { Ok(()) }
+    };
+    let mut phones = Vec::with_capacity(n);
+    for shot in &set.shots {
+        let screen = crate::restyle::read_png(&shot.path)?;
+        phones.push(prepare(&screen, bezel.as_ref(), set));
+        step()?;
+    }
+    let sizes: Vec<(u32, u32)> = phones.iter().map(|p| (p.img.w, p.img.h)).collect();
+    let android = android_frame(set);
+    let mut out = Exported { dir: dir.to_path_buf(), files: Vec::new(), issues: Vec::new() };
+    for t in targets {
+        let folder = dir.join(store_folder(t.store)).join(t.id);
+        std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        clear_numbered(&folder)?;
+        let h = phone_height(&sizes, t, set);
+        let mut checks = Vec::with_capacity(n);
+        for (i, (shot, phone)) in set.shots.iter().zip(&phones).enumerate() {
+            let r = render(phone, &shot.caption, set, (i, n), t, h, image.as_ref());
+            let path = folder.join(format!("{:02}.png", i + 1));
+            write_rgb_png(&path, &r.img)?;
+            let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
+            if let Some(max) = t.max_bytes.filter(|&max| bytes > max) {
+                let mb = |b: u64| b as f64 / (1024.0 * 1024.0);
+                let text = format!("Shot {} is {:.1} MB, over the {:.0} MB limit.", i + 1, mb(bytes), mb(max));
+                out.issues.push((t, Issue { level: Level::Error, shot: Some(i), text }));
+            }
+            checks.push(Check::of(&r, phone.own_frame, android));
+            out.files.push(path);
+            step()?;
+        }
+        out.issues.extend(validate(t, &checks).into_iter().map(|i| (t, i)));
+    }
+    Ok(out)
+}
+
+/// Remove `01.png`, `02.png` ... left by an earlier export, so a shorter set leaves no strays. Nothing else.
+fn clear_numbered(folder: &Path) -> Result<(), String> {
+    let Ok(entries) = std::fs::read_dir(folder) else { return Ok(()) };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let numbered = name.len() == 6 && name.ends_with(".png") && name[..2].bytes().all(|b| b.is_ascii_digit());
+        if numbered {
+            std::fs::remove_file(e.path()).map_err(|err| format!("{}: {err}", e.path().display()))?;
+        }
+    }
+    Ok(())
+}
+
+/// `handset --store-export <set> [--out <folder>]`: export without a window, for scripts and CI. Prints each
+/// file, then the issues; exits 1 when the stores would reject something.
+pub fn run_export(file: &Path, out: Option<&Path>) -> i32 {
+    let result = load(file).and_then(|set| {
+        let dir = out.map_or_else(|| export_dir(file), Path::to_path_buf);
+        export(&set, &dir, &crate::restyle::Control::default())
+    });
+    let done = match result {
+        Ok(done) => done,
+        Err(e) => {
+            eprintln!("handset: {e}");
+            return 1;
+        }
+    };
+    for f in &done.files {
+        println!("{}", f.display());
+    }
+    let mut failed = false;
+    for (t, issue) in &done.issues {
+        let level = match issue.level {
+            Level::Error => "error",
+            Level::Warning => "warning",
+        };
+        failed |= issue.level == Level::Error;
+        eprintln!("{level}: {}: {}", t.id, issue.text);
+    }
+    i32::from(failed)
+}
+
+/// Add a screenshot to the set beside it (`store.json`), starting one with `style` and `frame` if there is
+/// none. A picture already in the set is not added twice. Returns the set's file.
+pub fn add_to_set(png: &Path, style: &Style, frame: Option<String>) -> Result<PathBuf, String> {
+    let png = std::path::absolute(png).map_err(|e| format!("{}: {e}", png.display()))?;
+    let file = png.parent().unwrap_or(Path::new(".")).join(FILE_NAME);
+    let mut set = if file.exists() { load(&file)? } else { Set { style: style.clone(), frame, ..Set::default() } };
+    if !set.shots.iter().any(|s| s.path == png) {
+        set.shots.push(Shot { path: png, caption: Caption::default() });
+    }
+    save(&file, &set)?;
+    Ok(file)
+}
+
+/// The stores turn away PNGs with an alpha channel, even a fully opaque one: write RGB.
+fn write_rgb_png(path: &Path, img: &Img) -> Result<(), String> {
+    let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), img.w, img.h);
+    enc.set_color(png::ColorType::Rgb);
+    enc.set_depth(png::BitDepth::Eight);
+    let rgb: Vec<u8> = img.rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
+    let mut writer = enc.write_header().map_err(|e| e.to_string())?;
+    writer.write_image_data(&rgb).map_err(|e| e.to_string())?;
+    writer.finish().map_err(|e| e.to_string())
 }
 
 // ---- pixels ---------------------------------------------------------------------------------------
@@ -723,7 +893,7 @@ mod tests {
         let r = draw(&s, &phone, &caption("Pay in seconds"), (0, 1));
         assert_eq!((r.img.w, r.img.h), SMALL.size);
         assert!(r.img.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
-        assert!(validate(&SMALL, &[Check { rendered: &r, own_frame: false, android: false }]).is_empty());
+        assert!(validate(&SMALL, &[Check::of(&r, false, false)]).is_empty());
     }
 
     #[test]
@@ -778,11 +948,11 @@ mod tests {
         let r = draw(&s, &phone, &caption(long), (0, 1));
         assert!(r.title_lines > MAX_LINES);
         assert!(r.upscale > MAX_UPSCALE);
-        let issues = validate(&SMALL, &[Check { rendered: &r, own_frame: false, android: true }]);
+        let issues = validate(&SMALL, &[Check::of(&r, false, true)]);
         let warned = |needle: &str| issues.iter().any(|i| i.level == Level::Warning && i.text.contains(needle));
         assert!(warned("title doesn't fit"), "{issues:?}");
         assert!(warned("enlarged"), "{issues:?}");
-        assert!(warned("Android"), "{issues:?}");
+        assert!(warned("an Android phone"), "{issues:?}");
         assert!(issues.iter().all(|i| i.level == Level::Warning));
     }
 
@@ -883,7 +1053,7 @@ mod tests {
         let s = set(plain(Background::Color([240, 240, 240])));
         let phone = prepare(&screen(108, 240, [30, 140, 220]), None, &s);
         let r = draw(&s, &phone, &Caption::default(), (0, 1));
-        let check = || Check { rendered: &r, own_frame: false, android: false };
+        let check = || Check::of(&r, false, false);
         let none = validate(&SMALL, &[]);
         assert!(none.iter().any(|i| i.level == Level::Error && i.shot.is_none()), "{none:?}");
         let many: Vec<_> = (0..4).map(|_| check()).collect();
@@ -924,6 +1094,82 @@ mod tests {
         assert!(load(&file).unwrap_err().contains("shots"));
         std::fs::write(&file, "{\"shots\": [], \"targets\": [\"nope\", \"ipad-13\"]}").unwrap();
         assert_eq!(load(&file).unwrap().targets, vec!["ipad-13".to_string()]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_export_writes_rgb_pictures_of_the_exact_size_and_clears_old_ones() {
+        let dir = std::env::temp_dir().join(format!("handset-store-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut shots = Vec::new();
+        for name in ["a.png", "b.png", "c.png"] {
+            let path = dir.join(name);
+            crate::restyle::write_png(&path, &screen(540, 1200, [30, 140, 220])).unwrap();
+            shots.push(Shot { path, caption: caption("Pay in seconds") });
+        }
+        let mut set =
+            Set { shots, targets: vec!["play-phone".into()], frame: Some("obsidian".into()), ..Set::default() };
+        let out_dir = dir.join("store");
+        let control = crate::restyle::Control::default();
+        let first = export(&set, &out_dir, &control).unwrap();
+        assert_eq!(first.files.len(), 3);
+        let file = &first.files[0];
+        assert!(file.ends_with("google-play/play-phone/01.png"), "{}", file.display());
+        let reader =
+            png::Decoder::new(std::io::BufReader::new(std::fs::File::open(file).unwrap())).read_info().unwrap();
+        assert_eq!((reader.info().width, reader.info().height), (1080, 1920));
+        assert_eq!(reader.info().color_type, png::ColorType::Rgb);
+        assert_eq!(control.progress.load(std::sync::atomic::Ordering::Relaxed), 1000);
+        let errors: Vec<_> =
+            first.issues.iter().filter(|(_, i)| i.level == Level::Error).map(|(_, i)| &i.text).collect();
+        assert!(errors.is_empty(), "{errors:?}");
+
+        // a file of the user's stays; a numbered one from a longer set goes
+        let folder = file.parent().unwrap().to_path_buf();
+        std::fs::write(folder.join("notes.txt"), "mine").unwrap();
+        set.shots.truncate(1);
+        export(&set, &out_dir, &control).unwrap();
+        let mut left: Vec<String> = std::fs::read_dir(&folder)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, vec!["01.png", "notes.txt"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_export_needs_a_store_and_can_be_cancelled() {
+        let control = crate::restyle::Control::default();
+        let none = Set {
+            shots: vec![Shot { path: "/nowhere.png".into(), caption: Caption::default() }],
+            targets: vec![],
+            ..Set::default()
+        };
+        assert!(export(&none, Path::new("/nowhere"), &control).err().unwrap().contains("at least one store"));
+        let dir = std::env::temp_dir().join(format!("handset-store-cancel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.png");
+        crate::restyle::write_png(&path, &screen(54, 120, [1, 2, 3])).unwrap();
+        let set = Set { shots: vec![Shot { path, caption: Caption::default() }], ..Set::default() };
+        control.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(export(&set, &dir.join("out"), &control).err().as_deref(), Some("Cancelled"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn adding_a_screenshot_starts_or_extends_the_set_beside_it_once() {
+        let dir = std::env::temp_dir().join(format!("handset-store-add-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("a.png"), dir.join("b.png"));
+        let style = Style::default();
+        let file = add_to_set(&a, &style, Some("obsidian".into())).unwrap();
+        assert_eq!(file, dir.join(FILE_NAME));
+        add_to_set(&b, &style, None).unwrap();
+        add_to_set(&a, &style, None).unwrap();
+        let set = load(&file).unwrap();
+        assert_eq!(set.shots.iter().map(|s| s.path.clone()).collect::<Vec<_>>(), vec![a, b]);
+        assert_eq!(set.frame.as_deref(), Some("obsidian"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

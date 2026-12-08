@@ -65,6 +65,8 @@ fn usage() -> ! {
          \x20      handset --restyle <png|mp4|gif> [--style <look name|style>]\n\
          \x20      handset --edit [png|mp4|gif]\n\
          \x20      handset --store [store.json | png...]   (screenshots for the App Store and Google Play)\n\
+         \x20      handset --store-add <png>   (add a screenshot to the set in its folder)\n\
+         \x20      handset --store-export <store.json> [--out <folder>]\n\
          \x20      handset --verify-release <folder>\n\
          \x20      handset ctl <command>   (drive a running Handset started with --ctl; `handset ctl help`)\n\
          \x20      handset mcp              (the same as tools for an AI agent, over MCP; see docs/agents.md)\n\
@@ -113,6 +115,7 @@ fn main() {
     let mut restyle: Option<String> = None;
     let mut edit: Option<String> = None;
     let mut store_set: Option<Vec<String>> = None;
+    let mut store_add: Option<String> = None;
     let mut mute = saved.get_bool("mute").unwrap_or(false);
     let mut record_for: Option<f32> = None;
     let mut connect: Option<String> = None;
@@ -155,6 +158,16 @@ fn main() {
                     files.push(f);
                 }
                 store_set = Some(files);
+            }
+            "--store-add" => store_add = Some(args.next().unwrap_or_else(|| usage())),
+            "--store-export" => {
+                let file = args.next().unwrap_or_else(|| usage());
+                let out = match args.next().as_deref() {
+                    None => None,
+                    Some("--out") => Some(args.next().unwrap_or_else(|| usage())),
+                    Some(_) => usage(),
+                };
+                std::process::exit(store::run_export(file.as_ref(), out.as_deref().map(std::path::Path::new)));
             }
             "--shortcuts" => {
                 if let Err(e) = shortcuts_ui::run() {
@@ -205,6 +218,15 @@ fn main() {
         }
     }
 
+    if let Some(png) = store_add {
+        // from the menu or the editor: the picture joins the set in its folder
+        let opened = store::add_to_set(png.as_ref(), &cap.style, frame_spec.clone())
+            .and_then(|file| editor::run_store(vec![file], cap.style.clone(), frame_spec.clone()));
+        if let Err(e) = opened {
+            tools::die(&e);
+        }
+        return;
+    }
     if let Some(files) = store_set {
         let files: Vec<std::path::PathBuf> = if files.is_empty() {
             let picked = rfd::FileDialog::new()

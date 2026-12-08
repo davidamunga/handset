@@ -33,6 +33,8 @@ small native Rust app that implements the desktop side of the scrcpy protocol an
 | `app/src/trim.rs` | The part of a recording to keep (start and end, clamped), used by the editor's trim handles and the export |
 | `app/src/presets.rs` | Named looks (a style saved under a name): built-in ones, yours in `~/.config/handset/looks`, and `--style <name>` |
 | `app/src/editor.rs` | `handset --edit <file>`: egui window with live preview and playback, run as its own process |
+| `app/src/store.rs`, `editor/store_mode.rs` | Store screenshot sets (`docs/store-screenshots.md`): the target sizes, each shot drawn at a store's exact size with a caption and frame, the checks, the RGB PNG export and `--store-export`; the editor's store mode (`--store`), with the strip, caption cards and autosaved `store.json` |
+| `app/src/text.rs` | Text drawn on the CPU in the bundled Inter fonts (measure, wrap, draw), for the connect screen, the drawn menu and store captions |
 | `app/src/update.rs`, `install.rs` | Looking for a newer release; how this copy was installed (Homebrew, Scoop, winget, a download) and what the update notice says for each |
 | `app/src/updater.rs` | Updating a downloaded install in place: download, verify, unpack, then a helper script swaps the app (with rollback) |
 | `app/src/verify.rs` | Release signature and checksum checks (Ed25519 over `SHA256SUMS`), and `--verify-release` |

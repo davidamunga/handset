@@ -188,6 +188,9 @@ pub fn build(s: &State) -> Vec<Entry> {
             items.push(item(format!("recent:edit:{p}"), "Edit Style...").into());
             items.push(item(format!("recent:style:{p}"), "Save Styled Copy").into());
         }
+        if path.extension().and_then(|e| e.to_str()) == Some("png") {
+            items.push(item(format!("recent:store:{p}"), "Add to Store Set...").into());
+        }
         items.push(item(format!("recent:reveal:{p}"), format!("Show in {FILE_MANAGER}")).into());
         items.push(item(format!("recent:copy:{p}"), "Copy").into());
         recent.push(sub(name, items));

@@ -1,6 +1,6 @@
 # Plan: store screenshot sets
 
-Status: phases 1 and 2 done; phase 3 (export) next.
+Status: phases 1 to 3 done; phase 4 items ship one at a time.
 
 Turn a few captures into screenshots ready for the App Store and Google Play: exact sizes, no alpha,
 a caption on each, one look across the set, written in a folder layout the stores and fastlane expect.
@@ -134,10 +134,10 @@ the window loses nothing.
 
 ## Ways in
 
-- **From the app:** after a screenshot, the right-click menu gets "Add to store set". It appends the capture
-  to the current set (`~/Pictures/handset/store/store.json` by default) and opens the editor in store mode.
-- **From the single-file editor:** a "Make store set" link starts a set with the current picture.
-- **CLI:** `handset --edit --store a.png b.png …` or `handset --edit --store <dir>/store.json`.
+- **From the app:** **Recent Captures > (a PNG) > Add to Store Set...** runs `handset --store-add <png>`,
+  which adds the picture to `store.json` in its folder (starting one if needed) and opens the editor.
+- **From the single-file editor:** an "Add to a store screenshot set" link under Export does the same.
+- **CLI:** `handset --store a.png b.png …` or `handset --store <dir>/store.json`.
 - **Headless:** `handset --store-export <store.json> [--out <dir>]`, which calls `store::export` with no UI,
   for CI and agents. Add a matching MCP tool and `handset ctl` command if agents should build sets from
   live captures.
@@ -180,6 +180,18 @@ disconnect and on quit, per the rule that changes to the phone are restored.
   store or the background picture changes.
 - The bottom of the panel says where the set is saved; the Export button arrives in phase 3.
 - `json::Json::as_array` is no longer test-only.
+
+## Notes from phase 3
+
+- No JPEG fallback: a 1080 x 1920 RGB picture is about 6.2 MB before compression, under Play's 8 MB. The size
+  check stays as an error.
+- Export goes to `<set name>/<app-store|google-play>/<target>/01.png ...` beside the set, and removes only
+  `NN.png` files from an earlier export.
+- The checks run on the previews (with full-size enlargement) and again on export; nothing blocks an export.
+- `--store-add <png>` is how the menu and the editor link start or extend a set; the set lives in the
+  picture's folder, so captures from the app go to `~/Pictures/handset/store.json`.
+- `--store-export` exits 1 on errors. No MCP tool or `handset ctl` command yet.
+- `store.rs` no longer needs `#![allow(dead_code)]`.
 
 ## Tests
 

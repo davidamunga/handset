@@ -913,6 +913,7 @@ mod tests {
                 "app:",
                 "recent:open:",
                 "recent:edit:",
+                "recent:store:",
                 "recent:style:",
                 "recent:reveal:",
                 "recent:copy:",

@@ -1,0 +1,93 @@
+# Store screenshots
+
+Turn a few screenshots into a set ready for the App Store and Google Play. Each picture gets a caption, a
+device frame and the same look, and is written at the exact size each store asks for. Your originals do
+not change.
+
+## Start a set
+
+- **From the menu.** Right-click the phone, then choose **Recent Captures > (a screenshot) > Add to Store
+  Set...**. The screenshot is added to `store.json` in its folder (a new set starts if there is none), and
+  the editor opens on the set.
+- **From the editor.** When you style a single screenshot, click **Add to a store screenshot set** under
+  the Export button.
+- **From the command line.**
+
+  ```sh
+  handset --store a.png b.png c.png   # start a set with these pictures
+  handset --store store.json          # open a set again
+  handset --store                     # choose pictures or a set
+  handset --store-add d.png           # add a picture to the set in its folder
+  ```
+
+A set is saved as `store.json` beside the first picture (then `store-2.json`, and so on) after every
+change. Paths in it are relative to the file, so you can move the folder.
+
+Store sets take screenshots only. Recordings are refused.
+
+## The editor in store mode
+
+- **The strip** along the bottom shows every shot. Click a shot to select it, or drop more PNGs on the
+  window. **Add screenshots** opens a file picker.
+- **Screenshot i of n** has the caption (a title and a smaller line) for the selected shot, buttons to
+  move it left or right, and **Remove**.
+- **Caption and phone** puts the caption above or below the phone. **Run off the edge** lets the phone
+  go past the canvas edge, away from the caption (tilt is off while it does). **One background** spreads
+  one background across the whole set, so the shots join side by side. **Frame** is the device frame drawn
+  around each screen.
+- **Stores** chooses the size shown in the preview and the sizes to export.
+- The background, shadow, corner radius, tilt and saved looks work as in the single-file editor (see
+  [styling.md](styling.md)).
+
+Cmd+Z (Ctrl+Z) undoes the last change to the set. While you type in a text field, shortcuts are off.
+
+## Sizes
+
+| Store | Target | Size (px) | Shots | Largest file |
+|---|---|---|---|---|
+| App Store | iPhone 6.9" | 1320 x 2868 | 1 to 10 | - |
+| App Store | iPhone 6.5" | 1284 x 2778 | 1 to 10 | - |
+| App Store | iPad 13" | 2064 x 2752 | 1 to 10 | - |
+| Google Play | Phone | 1080 x 1920 | 2 to 8 | 8 MB |
+
+The stores change these rules. Before you upload, compare them with Apple's "Screenshot specifications"
+and Google's "Add preview assets" pages.
+
+## Checks
+
+The editor checks the set while you work and shows the result above the Export button. The export does
+the same checks again on the full-size pictures.
+
+- **Errors** are things a store would reject: too few or too many shots, a file over the size limit, or
+  a picture that cannot be opened.
+- **Warnings** are things that would look poor: a caption longer than two lines, text that is hard to read
+  on its background (contrast below 4.5:1), a screen enlarged more than 1.25 times, shots with and without
+  their own frame in one set, and an Android frame in an App Store set (Apple expects the app running on
+  iOS; mirror an iPhone with `--ios` for those).
+
+## Export
+
+Click **Export**. The pictures go into a folder named after the set, beside it:
+
+```
+store/
+  app-store/iphone-6.9/01.png 02.png ...
+  google-play/play-phone/01.png 02.png ...
+```
+
+Every file is an RGB PNG with no alpha channel, at the exact size of its target. An export replaces the
+`01.png`, `02.png` ... from an earlier one and leaves other files in those folders alone.
+
+To export with no window, for a script or CI:
+
+```sh
+handset --store-export store.json [--out <folder>]
+```
+
+It prints each file it wrote, then each issue as `error:` or `warning:` with its target. It exits with 1
+when there are errors.
+
+## Limits
+
+- Captions in right-to-left scripts, Chinese, Japanese, Korean and Devanagari are not drawn correctly yet.
+- Sets are pictures only: App Previews and Play promo videos are not covered.

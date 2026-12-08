@@ -1432,6 +1432,7 @@ impl App {
                         "reveal" => capture::reveal(&path),
                         "style" => self.style_in_background(path),
                         "edit" => self.edit_capture(&path),
+                        "store" => self.add_to_store_set(&path),
                         "copy" => {
                             let ok = capture::copy_to_clipboard(&path);
                             self.show_toast(if ok { "COPIED" } else { "COPY FAILED" });
@@ -1918,6 +1919,11 @@ impl App {
     fn edit_capture(&self, path: &std::path::Path) {
         let exe = std::env::current_exe().unwrap_or_else(|_| "handset".into());
         let _ = crate::tools::command(exe).arg("--edit").arg(path).spawn();
+    }
+
+    fn add_to_store_set(&self, path: &std::path::Path) {
+        let exe = std::env::current_exe().unwrap_or_else(|_| "handset".into());
+        let _ = crate::tools::command(exe).arg("--store-add").arg(path).spawn();
     }
 
     /// Save a styled copy of a capture beside it, off the UI thread; the result arrives as `UserEvent::Styled`.
