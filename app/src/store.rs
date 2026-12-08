@@ -681,12 +681,33 @@ pub fn run_export(file: &Path, out: Option<&Path>) -> i32 {
 pub fn add_to_set(png: &Path, style: &Style, frame: Option<String>) -> Result<PathBuf, String> {
     let png = std::path::absolute(png).map_err(|e| format!("{}: {e}", png.display()))?;
     let file = png.parent().unwrap_or(Path::new(".")).join(FILE_NAME);
-    let mut set = if file.exists() { load(&file)? } else { Set { style: style.clone(), frame, ..Set::default() } };
-    if !set.shots.iter().any(|s| s.path == png) {
-        set.shots.push(Shot { path: png, caption: Caption::default() });
-    }
-    save(&file, &set)?;
+    add_to(&file, &png, style, frame)?;
     Ok(file)
+}
+
+/// Add a screenshot to the set in `file`, starting one with `style` and `frame` if there is none. Returns
+/// the shot's number, counting from 1 (an existing one's, if the picture is in the set already).
+pub fn add_to(file: &Path, png: &Path, style: &Style, frame: Option<String>) -> Result<usize, String> {
+    let mut set = if file.exists() { load(file)? } else { Set { style: style.clone(), frame, ..Set::default() } };
+    let at = match set.shots.iter().position(|s| s.path == png) {
+        Some(i) => i,
+        None => {
+            set.shots.push(Shot { path: png.to_path_buf(), caption: Caption::default() });
+            set.shots.len() - 1
+        }
+    };
+    save(file, &set)?;
+    Ok(at + 1)
+}
+
+/// The set the live window captures into: the one last opened in the editor, or `store/store.json` in the
+/// captures folder.
+pub fn default_set() -> PathBuf {
+    crate::settings::Settings::load()
+        .get("store-set")
+        .map(PathBuf::from)
+        .filter(|p| p.exists())
+        .unwrap_or_else(|| crate::capture::pictures_dir().join("store").join(FILE_NAME))
 }
 
 /// The stores turn away PNGs with an alpha channel, even a fully opaque one: write RGB.

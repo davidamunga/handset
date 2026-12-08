@@ -25,6 +25,8 @@ pub fn run_store(files: Vec<PathBuf>, style: Style, frame: Option<String>) -> Re
     let (file, set) = open(files, style, frame)?;
     let first = set.shots.first().ok_or("This set has no screenshots yet.")?.path.clone();
     let source = Source::load(&first)?;
+    // the live window captures into the set last opened here
+    crate::settings::save("store-set", &file.to_string_lossy());
     let state = StoreState::new(file, set);
     eframe::run_native(
         "Handset Store",
@@ -112,6 +114,9 @@ pub(super) struct StoreState {
     exported: Option<Result<Exported, String>>,
     /// The shot last brought into view in the strip, so it scrolls only when the selection moves.
     revealed: Option<usize>,
+    /// When the set file was last written, by this window or another, and when that was last looked at.
+    modified: Option<std::time::SystemTime>,
+    looked: Instant,
 }
 
 /// An export on its own thread: its answer, and how to follow or stop it.
@@ -120,6 +125,7 @@ type Running = (Receiver<Result<Exported, String>>, Arc<Control>);
 impl StoreState {
     fn new(file: PathBuf, set: Set) -> Self {
         let preview = set.targets.iter().find_map(|id| store::target(id)).map_or(TARGETS[0].id, |t| t.id);
+        let written = modified(&file);
         Self {
             file,
             saved: set.clone(),
@@ -141,6 +147,8 @@ impl StoreState {
             export: None,
             exported: None,
             revealed: None,
+            modified: written,
+            looked: Instant::now(),
         }
     }
 
@@ -290,6 +298,28 @@ impl Editor {
     pub(super) fn track_store_changes(&mut self) {
         let Some(st) = self.store.as_mut() else { return };
         st.set.style = self.style.clone();
+        // another window may have added to the file: take that in before saving over it
+        let about_to_save = st.set != st.saved;
+        if about_to_save || st.looked.elapsed() >= Duration::from_secs(1) {
+            st.looked = Instant::now();
+            let now = modified(&st.file);
+            if now != st.modified {
+                st.modified = now;
+                if let Ok(theirs) = store::load(&st.file) {
+                    let merged = merge_outside(&st.set, &st.saved, theirs.clone());
+                    let restyled = merged.style != st.set.style;
+                    st.saved = theirs;
+                    st.set = merged;
+                    if restyled {
+                        self.style = st.set.style.clone();
+                        self.tab = tab_of(&self.style.background);
+                        self.ensure_image();
+                        self.style_dirty = true;
+                    }
+                }
+            }
+        }
+        let Some(st) = self.store.as_mut() else { return };
         if st.set != st.snapshot {
             if st.last_push.elapsed() > Duration::from_millis(400) {
                 st.history.push(st.snapshot.clone());
@@ -302,6 +332,7 @@ impl Editor {
             match store::save(&st.file, &st.set) {
                 Ok(()) => {
                     st.saved = st.set.clone();
+                    st.modified = modified(&st.file);
                     st.error = None;
                 }
                 Err(e) => st.error = Some(e),
@@ -769,6 +800,22 @@ fn chip_with_response(ui: &mut egui::Ui, label: &str, size: egui::Vec2, on: bool
     (resp.clicked(), resp)
 }
 
+fn modified(file: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(file).and_then(|m| m.modified()).ok()
+}
+
+/// The set after another window changed its file. With no changes of our own, theirs is taken whole;
+/// otherwise ours is kept and only shots that are new to both (not ones we removed) are added at the end.
+fn merge_outside(mine: &Set, saved: &Set, theirs: Set) -> Set {
+    if mine == saved {
+        return theirs;
+    }
+    let mut out = mine.clone();
+    let known = |p: &Path| mine.shots.iter().chain(&saved.shots).any(|s| s.path == p);
+    out.shots.extend(theirs.shots.into_iter().filter(|s| !known(&s.path)));
+    out
+}
+
 /// The worst issue each shot has, for the dots on the strip.
 fn shot_levels(issues: &[Issue], n: usize) -> Vec<Option<Level>> {
     let mut worst = vec![None; n];
@@ -842,6 +889,22 @@ mod tests {
         let (tile, _, fits) = strip_layout(avail, play, 10, 18.0);
         assert!(!fits);
         assert_eq!(tile.y, 220.0);
+    }
+
+    #[test]
+    fn shots_added_from_outside_join_without_losing_our_changes() {
+        let shot = |p: &str| Shot { path: p.into(), caption: Caption::default() };
+        let saved = Set { shots: vec![shot("/a.png"), shot("/b.png")], ..Set::default() };
+        let theirs = Set { shots: vec![shot("/a.png"), shot("/b.png"), shot("/c.png")], ..Set::default() };
+        // nothing of ours unsaved: theirs as it is
+        assert_eq!(merge_outside(&saved, &saved, theirs.clone()), theirs);
+        // we removed b and captioned a: both kept, and c added
+        let mut mine = Set { shots: vec![shot("/a.png")], ..Set::default() };
+        mine.shots[0].caption.title = "Mine".into();
+        let merged = merge_outside(&mine, &saved, theirs);
+        let paths: Vec<_> = merged.shots.iter().map(|s| s.path.to_string_lossy().into_owned()).collect();
+        assert_eq!(paths, ["/a.png", "/c.png"]);
+        assert_eq!(merged.shots[0].caption.title, "Mine");
     }
 
     #[test]

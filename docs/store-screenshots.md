@@ -4,7 +4,30 @@ Turn a few screenshots into a set ready for the App Store and Google Play. Each 
 device frame and the same look, and is written at the exact size each store asks for. Your originals do
 not change.
 
-## Start a set
+## Capture straight into a set
+
+The quickest way: right-click the phone and choose **Store Screenshots > Capture into Store Set**. From
+then on, each screenshot (Cmd+S, Ctrl+S on Windows and Linux, or the toolbar) is saved as the phone's bare
+screen, with no frame and at the phone's own size, and added to the set as the next shot. The toast says
+**ADDED AS SHOT 4**. Choose it again to stop.
+
+- The set is the one you last opened in the editor, or `store/store.json` in your captures folder.
+- On an Android phone it also turns on **Clean Status Bar**, and turns it off again when you stop.
+- If the editor has the set open, the new shots appear in it within a second, and your own changes there are
+  kept.
+- **Store Screenshots > Open Store Set...** opens the editor on that set.
+- From the command line: `handset --store-capture store.json` starts with screenshots going into that set.
+
+## Clean status bar
+
+**Store Screenshots > Clean Status Bar** uses Android's demo mode: the status bar shows 9:41, a full
+battery, full Wi-Fi and signal, and no notification icons. Handset turns it off again when you choose it
+again, when you disconnect and when you quit. If Handset is stopped by force while it is on, it is turned off
+the next time Handset connects to that phone. An iPhone or iPad has no demo mode.
+
+Scripts and agents can use it too: `handset ctl demo-mode on|off`, or the `phone_clean_status_bar` tool.
+
+## Start a set from saved pictures
 
 - **From the menu.** Right-click the phone, then choose **Recent Captures > (a screenshot) > Add to Store
   Set...**. The screenshot is added to `store.json` in its folder (a new set starts if there is none), and

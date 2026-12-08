@@ -11,6 +11,7 @@ mod clipboard;
 mod connect;
 mod control;
 mod ctl;
+mod demo;
 mod discover;
 mod dock;
 #[cfg(test)]
@@ -67,6 +68,7 @@ fn usage() -> ! {
          \x20      handset --store [store.json | png...]   (screenshots for the App Store and Google Play)\n\
          \x20      handset --store-add <png>   (add a screenshot to the set in its folder)\n\
          \x20      handset --store-export <store.json> [--out <folder>]\n\
+         \x20      handset --store-capture <store.json> [serial]   (screenshots go into the set, with a clean status bar)\n\
          \x20      handset --verify-release <folder>\n\
          \x20      handset ctl <command>   (drive a running Handset started with --ctl; `handset ctl help`)\n\
          \x20      handset mcp              (the same as tools for an AI agent, over MCP; see docs/agents.md)\n\
@@ -116,6 +118,7 @@ fn main() {
     let mut edit: Option<String> = None;
     let mut store_set: Option<Vec<String>> = None;
     let mut store_add: Option<String> = None;
+    let mut store_capture: Option<std::path::PathBuf> = None;
     let mut mute = saved.get_bool("mute").unwrap_or(false);
     let mut record_for: Option<f32> = None;
     let mut connect: Option<String> = None;
@@ -160,6 +163,10 @@ fn main() {
                 store_set = Some(files);
             }
             "--store-add" => store_add = Some(args.next().unwrap_or_else(|| usage())),
+            "--store-capture" => {
+                let set = args.next().unwrap_or_else(|| usage());
+                store_capture = Some(std::path::absolute(&set).unwrap_or_else(|_| set.into()));
+            }
             "--store-export" => {
                 let file = args.next().unwrap_or_else(|| usage());
                 let out = match args.next().as_deref() {
@@ -396,6 +403,9 @@ fn main() {
         updated_from,
     });
     app.auto_record = record_for.map(std::time::Duration::from_secs_f32);
+    if let Some(set) = store_capture {
+        app.start_store_capture(set);
+    }
     if waiting {
         connect::spawn_poll(event_loop.create_proxy());
     }

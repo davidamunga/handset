@@ -15,6 +15,7 @@ handset ctl swipe 540 1600 540 600 300
 handset ctl type "hello"
 handset ctl key back
 handset ctl open com.android.settings
+handset ctl demo-mode on               # a clean status bar for screenshots; off again when Handset stops
 ```
 
 Run `handset ctl help` for every command. To give the phone to an AI agent as tools, see
@@ -91,11 +92,11 @@ Cursor's, `servers` in VS Code's `.vscode/mcp.json`; check your client's documen
 If `handset` is not on the client's `PATH`, give the full path. From the macOS app that is
 `/Applications/Handset.app/Contents/MacOS/handset`.
 
-The fifteen tools are named `phone_*`:
+The sixteen tools are named `phone_*`:
 
 | Look | Act | Wait |
 |---|---|---|
-| `phone_info`, `phone_ui`, `phone_screenshot` | `phone_tap_text`, `phone_tap_id`, `phone_tap`, `phone_hold`, `phone_swipe`, `phone_scroll`, `phone_type`, `phone_key`, `phone_rotate`, `phone_open`, `phone_notifications` | `phone_wait` |
+| `phone_info`, `phone_ui`, `phone_screenshot` | `phone_tap_text`, `phone_tap_id`, `phone_tap`, `phone_hold`, `phone_swipe`, `phone_scroll`, `phone_type`, `phone_key`, `phone_rotate`, `phone_open`, `phone_notifications`, `phone_clean_status_bar` | `phone_wait` |
 
 `phone_screenshot` returns an image; the others return text. A wrong argument, a position off the screen, a
 phone that is not there or text that is not found comes back as an error result the model can read and

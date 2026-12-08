@@ -76,6 +76,8 @@ pub enum Command {
     Open(String),
     Notifications,
     Collapse,
+    /// The clean status bar for screenshots (Android's demo mode), on or off.
+    DemoMode(bool),
 }
 
 pub const HELP: &str = "\
@@ -96,6 +98,8 @@ commands:
   rotate
   open <package>             or ?<app name>, which must match exactly one app
   notifications | collapse   pull the shade down, close it
+  demo-mode on|off           a clean status bar for screenshots (9:41, full battery, no icons);
+                             turned off again when Handset stops
 Coordinates are pixels of the screenshot.";
 
 fn int(s: &str, what: &str) -> Result<i32, String> {
@@ -210,6 +214,11 @@ pub fn parse(line: &str) -> Result<Command, String> {
             }
             Command::Open(app.to_string())
         }
+        "demo-mode" => match rest.trim() {
+            "on" => Command::DemoMode(true),
+            "off" => Command::DemoMode(false),
+            _ => return Err("demo-mode takes on or off".into()),
+        },
         "" => return Err("empty request".into()),
         other => return Err(format!("unknown command {other:?} (see `handset ctl help`)")),
     })
@@ -443,6 +452,14 @@ fn run(s: &Arc<Shared>, cmd: Command) -> Result<Vec<u8>, String> {
         }
         Command::TapText(t) => tap_found(s, &mut h, |tree| tree.find_text(&t)),
         Command::TapId(id) => tap_found(s, &mut h, |tree| tree.find_id(&id)),
+        Command::DemoMode(on) => {
+            if h.control.is_none() {
+                return Err("an iPhone or iPad has no demo mode".into());
+            }
+            if on { crate::demo::enable(&h.serial) } else { crate::demo::disable() }?;
+            after_action(s, &h.serial);
+            Ok(Vec::new())
+        }
         other => {
             let c = h.control.as_mut().ok_or("this phone cannot be controlled (an iPhone or iPad is view only)")?;
             // the last thing done may still be showing: a tap sent into a page that is turning is lost
@@ -477,7 +494,8 @@ fn run(s: &Arc<Shared>, cmd: Command) -> Result<Vec<u8>, String> {
                 | Command::Ui
                 | Command::Wait { .. }
                 | Command::TapText(_)
-                | Command::TapId(_) => {
+                | Command::TapId(_)
+                | Command::DemoMode(_) => {
                     unreachable!()
                 }
             }
@@ -743,7 +761,8 @@ fn swipe(c: &mut Control, from: (i32, i32), to: (i32, i32), over: Duration, w: u
 }
 
 /// The decoded picture as RGBA, the way the shader reads it: BT.709, limited range.
-fn rgba(y: &Yuv) -> Vec<u8> {
+/// The phone's picture as RGBA, at its own size.
+pub(crate) fn rgba(y: &Yuv) -> Vec<u8> {
     let (w, h) = (y.width as usize, y.height as usize);
     let mut out = Vec::with_capacity(w * h * 4);
     for row in 0..h {
