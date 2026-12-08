@@ -110,6 +110,8 @@ pub(super) struct StoreState {
     issues: Vec<Issue>,
     export: Option<Running>,
     exported: Option<Result<Exported, String>>,
+    /// The shot last brought into view in the strip, so it scrolls only when the selection moves.
+    revealed: Option<usize>,
 }
 
 /// An export on its own thread: its answer, and how to follow or stop it.
@@ -138,6 +140,7 @@ impl StoreState {
             issues: Vec::new(),
             export: None,
             exported: None,
+            revealed: None,
         }
     }
 
@@ -543,15 +546,37 @@ impl Editor {
         let n = st.set.shots.len();
         let (gap, margin, label_h) = (18.0, 28.0, 24.0);
         let avail = egui::vec2(area.width() - 2.0 * margin, area.height() - TOP - label_h - 40.0);
-        let across = (n + 1).min(4) as f32;
-        let tile_h = avail.y.min((avail.x - gap * (across - 1.0)) / across / aspect).max(80.0);
-        let tile = egui::vec2((tile_h * aspect).round(), tile_h.round());
-        let total = (n + 1) as f32 * tile.x + n as f32 * gap;
+        let (tile, add_w, fits) = strip_layout(avail, aspect, n, gap);
+        let total = n as f32 * (tile.x + gap) + add_w;
         let mut add = false;
         ui.add_space(TOP + ((avail.y - tile.y) / 2.0).max(0.0));
-        egui::ScrollArea::horizontal().show(ui, |ui| {
+        let bar = if fits {
+            egui::scroll_area::ScrollBarVisibility::AlwaysHidden
+        } else {
+            egui::scroll_area::ScrollBarVisibility::AlwaysVisible
+        };
+        // when the selection moves, scroll just enough to show it; the last shot brings the add tile with it.
+        // Set as the strip's own offset: scroll_to_rect would also scroll the side panel.
+        let lead = margin + ((avail.x - total) / 2.0).max(0.0);
+        let id_salt = "store-strip";
+        let offset = egui::scroll_area::State::load(ui.ctx(), ui.make_persistent_id(id_salt))
+            .map_or(0.0, |s| s.clamped_offset().x);
+        let mut scroll = egui::ScrollArea::horizontal().id_salt(id_salt);
+        if st.revealed != Some(st.selected)
+            && let Some(x) = reveal_offset(st.selected, n, lead, tile.x, gap, total, margin, area.width(), offset)
+        {
+            scroll = scroll.horizontal_scroll_offset(x);
+        }
+        st.revealed = Some(st.selected);
+        // egui's floating bars are invisible until hovered; this one must say there is more
+        ui.style_mut().spacing.scroll = egui::style::ScrollStyle {
+            dormant_handle_opacity: 0.6,
+            dormant_background_opacity: 0.3,
+            ..egui::style::ScrollStyle::solid()
+        };
+        scroll.scroll_bar_visibility(bar).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.add_space(margin + ((avail.x - total) / 2.0).max(0.0));
+                ui.add_space(lead);
                 ui.spacing_mut().item_spacing.x = gap;
                 for i in 0..n {
                     let (rect, resp) = ui.allocate_exact_size(tile + egui::vec2(0.0, label_h), egui::Sense::click());
@@ -589,10 +614,13 @@ impl Editor {
                     );
                     if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         st.selected = i;
+                        // clicked, so already in view
+                        st.revealed = Some(i);
                     }
                 }
-                let (rect, resp) = ui.allocate_exact_size(tile + egui::vec2(0.0, label_h), egui::Sense::click());
-                let pic = egui::Rect::from_min_size(rect.min, tile);
+                let add_size = egui::vec2(add_w, tile.y);
+                let (rect, resp) = ui.allocate_exact_size(add_size + egui::vec2(0.0, label_h), egui::Sense::click());
+                let pic = egui::Rect::from_min_size(rect.min, add_size);
                 let hover = resp.hovered();
                 ui.painter().rect_filled(pic, 8.0, if hover { theme::card_hi() } else { theme::card() });
                 let painter = ui.painter();
@@ -607,7 +635,7 @@ impl Editor {
                 painter.text(
                     pic.center() + egui::vec2(0.0, 16.0),
                     egui::Align2::CENTER_CENTER,
-                    "Add screenshots",
+                    if add_w < 110.0 { "Add" } else { "Add screenshots" },
                     font(13.0),
                     theme::weak(),
                 );
@@ -620,9 +648,78 @@ impl Editor {
     }
 }
 
+/// The size of a shot's tile, the add tile's width, and whether everything fits in `avail` without
+/// scrolling. Tiles shrink to fit down to a height still worth reading; past that the strip scrolls.
+fn strip_layout(avail: egui::Vec2, aspect: f32, n: usize, gap: f32) -> (egui::Vec2, f32, bool) {
+    const MIN_H: f32 = 220.0;
+    // the add tile is narrower than a shot: it only holds a "+"
+    const ADD: f32 = 0.6;
+    let fit_w = (avail.x - n as f32 * gap) / (n as f32 + ADD);
+    let h = avail.y.min(fit_w / aspect).max(MIN_H.min(avail.y)).max(80.0).round();
+    let tile = egui::vec2((h * aspect).round(), h);
+    let add_w = (tile.x * ADD).round();
+    let fits = n as f32 * (tile.x + gap) + add_w <= avail.x + 0.5;
+    (tile, add_w, fits)
+}
+
+/// The strip's new offset to show shot `i` (the last one with the add tile after it), or None when it is
+/// in view already. `lead` is the space before the first tile, `total` the tiles' width with the add tile.
+#[allow(clippy::too_many_arguments)]
+fn reveal_offset(
+    i: usize,
+    n: usize,
+    lead: f32,
+    tile_w: f32,
+    gap: f32,
+    total: f32,
+    margin: f32,
+    view: f32,
+    offset: f32,
+) -> Option<f32> {
+    if n == 0 {
+        return None;
+    }
+    let i = i.min(n - 1);
+    let a = lead + i as f32 * (tile_w + gap);
+    let b = if i + 1 == n { lead + total } else { a + tile_w };
+    if a - margin < offset {
+        Some((a - margin).max(0.0))
+    } else if b + margin > offset + view {
+        Some(b + margin - view)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_strip_fits_a_few_shots_and_scrolls_for_many() {
+        let avail = egui::vec2(800.0, 600.0);
+        let play = 1080.0 / 1920.0;
+        for n in 1..=4 {
+            let (tile, add_w, fits) = strip_layout(avail, play, n, 18.0);
+            assert!(fits, "{n} shots should fit");
+            assert!(n as f32 * (tile.x + 18.0) + add_w <= 800.5, "{n}");
+        }
+        let (tile, _, fits) = strip_layout(avail, play, 10, 18.0);
+        assert!(!fits);
+        assert_eq!(tile.y, 220.0);
+    }
+
+    #[test]
+    fn selecting_the_last_shot_brings_the_add_tile_into_view() {
+        // ten 100 px tiles with 10 px gaps, a 60 px add tile, in a 500 px wide view
+        let (tile_w, gap, lead, margin, view) = (100.0, 10.0, 28.0, 28.0, 500.0);
+        let total = 10.0 * (tile_w + gap) + 60.0;
+        let x = reveal_offset(9, 10, lead, tile_w, gap, total, margin, view, 0.0).unwrap();
+        assert!(lead + total + margin <= x + view + 0.5, "the add tile is past the right edge");
+        // one in view stays put; one scrolled off to the left comes back
+        assert_eq!(reveal_offset(1, 10, lead, tile_w, gap, total, margin, view, 0.0), None);
+        assert_eq!(reveal_offset(0, 10, lead, tile_w, gap, total, margin, view, x), Some(0.0));
+    }
 
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("handset-store-ui-{name}-{}", std::process::id()));
