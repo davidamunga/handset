@@ -1,6 +1,6 @@
 # Plan: store screenshot sets
 
-Status: phases 1 to 3 done (PR #186); phase 4 next, then phase 5.
+Status: phases 1 to 3 done (PR #186); phase 4 built on `feat/store-capture` and tried on a Nokia G21 (Android 12); then phase 5.
 
 Turn a few captures into screenshots ready for the App Store and Google Play: exact sizes, no alpha,
 a caption on each, one look across the set, written in a folder layout the stores and fastlane expect.
@@ -277,6 +277,20 @@ Worth doing, not part of phases 4 and 5:
 - `store.rs` no longer needs `#![allow(dead_code)]`.
 - The target table was checked against both stores' pages on 2026-12-08: every size and count matched.
   Play's "at least 4 screenshots to be featured" was added as a warning.
+
+## Notes from phase 4
+
+- Demo mode lives in `demo.rs` (ADR 0052): the menu, `ctl demo-mode on|off` and the MCP tool
+  `phone_clean_status_bar` share one state, and a marker file per phone puts it back after a crash.
+- Capturing into a set saves the phone's bare screen (`ctl::rgba` of the newest frame) as `shot-<time>.png`
+  beside the set, not the framed window capture, so the set draws its own frame and has no "own frame"
+  warning. The clipboard is left alone.
+- The set is the one last opened in the editor (`store-set` in the settings), else `store/store.json` in the
+  captures folder. `--store-capture <set>` starts with it on.
+- `ctl screenshot --into-set` was dropped from this phase: agents can call `--store-add`, and phase 5's
+  `store_add_shot` tool covers it properly.
+- The editor checks the set file's modified time every second (and before every save) and merges: with no
+  changes of its own it takes the file whole; otherwise it keeps its own and appends shots new to both.
 
 ## Tests
 

@@ -177,6 +177,8 @@ pub struct App {
     frame_spec: Option<String>,
     /// `--record-for`: record this long from the first frame, then quit.
     pub auto_record: Option<Duration>,
+    /// Screenshots also go, as bare screens, into this store set (the menu or `--store-capture`).
+    pub store_capture: Option<std::path::PathBuf>,
     styling: Vec<std::thread::JoinHandle<()>>,
     auto_stop_at: Option<Instant>,
     hover: Option<Button>,
@@ -315,6 +317,7 @@ impl App {
             with_audio: init.with_audio,
             frame_spec: init.frame_spec,
             auto_record: None,
+            store_capture: None,
             styling: Vec::new(),
             auto_stop_at: None,
             hover: None,
@@ -358,7 +361,15 @@ impl App {
             apps_loading: false,
         };
         app.sync_ctl();
+        app.recover_demo();
         app
+    }
+
+    /// An earlier Handset may have been killed with the clean status bar on: put this phone back.
+    fn recover_demo(&self) {
+        let Some(m) = self.mirror.as_ref().filter(|m| !m.is_ios()) else { return };
+        let serial = m.serial().to_string();
+        std::thread::spawn(move || crate::demo::recover(&serial));
     }
 
     /// Tell the control socket which phone it now drives (or that there is none).
@@ -703,6 +714,9 @@ impl App {
         }
         let serial = mirror.serial().to_string();
         self.stop_recording();
+        if let Err(e) = crate::demo::disable() {
+            eprintln!("could not turn off the clean status bar: {e}");
+        }
         drop(mirror); // kills the server and removes the adb forward
         self.control = Control::disconnected();
         self.notifications_open = false;
@@ -927,6 +941,11 @@ impl App {
                 self.title = mirror.device_name().to_string();
                 self.mirror = Some(mirror);
                 self.sync_ctl();
+                self.recover_demo();
+                // `--store-capture` given before the phone was ready
+                if let Some(set) = self.store_capture.clone() {
+                    self.start_store_capture(set);
+                }
                 self.black = Default::default();
                 self.hint = None;
                 self.waiting = None;
@@ -1112,6 +1131,8 @@ impl App {
             apps: self.apps.clone(),
             apps_loading: self.apps_loading,
             recent: capture::recent_captures(5),
+            clean_bar: crate::demo::is_on(self.mirror.as_ref().map(|m| m.serial())),
+            store_capture: self.store_capture.is_some(),
         };
         if !menu::drawn() {
             menu::show(&w, &state);
@@ -1400,6 +1421,13 @@ impl App {
             }
             "rotate" => {
                 let _ = self.control.rotate_device();
+            }
+            "store:clean" => self.toggle_clean_bar(),
+            "store:capture" => self.toggle_store_capture(),
+            "store:open" => {
+                let set = self.store_capture.clone().unwrap_or_else(crate::store::default_set);
+                let exe = std::env::current_exe().unwrap_or_else(|_| "handset".into());
+                let _ = crate::tools::command(exe).arg("--store").arg(set).spawn();
             }
             "share:start" => self.start_share(),
             "share:copy" => {
@@ -1880,6 +1908,10 @@ impl App {
     }
 
     fn screenshot(&mut self) {
+        if self.store_capture.is_some() {
+            self.capture_into_set();
+            return;
+        }
         self.upload_latest();
         let Some(r) = self.renderer.as_mut() else { return };
         let Some((w, h)) = r.capture_size(self.cap.rec_size.max(1800)) else { return };
@@ -1898,6 +1930,83 @@ impl App {
             Err(e) => {
                 eprintln!("screenshot failed: {e}");
                 self.show_toast("SCREENSHOT FAILED");
+            }
+        }
+    }
+
+    /// The clean status bar, on or off. Off also when the session ends or Handset quits (see `demo`).
+    fn toggle_clean_bar(&mut self) {
+        let Some(serial) = self.mirror.as_ref().filter(|m| !m.is_ios()).map(|m| m.serial().to_string()) else {
+            return;
+        };
+        let on = !crate::demo::is_on(Some(&serial));
+        let result = if on { crate::demo::enable(&serial) } else { crate::demo::disable() };
+        match result {
+            Ok(()) => self.show_toast(if on { "CLEAN STATUS BAR ON" } else { "CLEAN STATUS BAR OFF" }),
+            Err(e) => {
+                eprintln!("clean status bar: {e}");
+                self.show_toast("CLEAN STATUS BAR FAILED");
+            }
+        }
+    }
+
+    /// Send screenshots into a store set, or stop. Turning it on also cleans the status bar, and turning it
+    /// off puts the bar back.
+    fn toggle_store_capture(&mut self) {
+        if self.store_capture.take().is_some() {
+            if let Err(e) = crate::demo::disable() {
+                eprintln!("clean status bar: {e}");
+            }
+            self.show_toast("STORE CAPTURE OFF");
+            return;
+        }
+        self.start_store_capture(crate::store::default_set());
+    }
+
+    /// Screenshots go into `set` from now on, with a clean status bar on an Android phone.
+    pub fn start_store_capture(&mut self, set: std::path::PathBuf) {
+        if let Some(serial) = self.mirror.as_ref().filter(|m| !m.is_ios()).map(|m| m.serial().to_string())
+            && let Err(e) = crate::demo::enable(&serial)
+        {
+            eprintln!("clean status bar: {e}");
+        }
+        let name = set.parent().and_then(|d| d.file_name()).map_or(String::new(), |n| n.to_string_lossy().into());
+        self.show_toast(&format!("SCREENSHOTS GO INTO {}", name.to_uppercase()));
+        self.store_capture = Some(set);
+    }
+
+    /// Save the phone's bare screen (no frame, its own size) beside the set and add it as the next shot.
+    fn capture_into_set(&mut self) {
+        let Some(set) = self.store_capture.clone() else { return };
+        let (rgba, w, h) = {
+            let slot = self.slot.lock().unwrap();
+            (crate::ctl::rgba(&slot.yuv), slot.yuv.width, slot.yuv.height)
+        };
+        let dir = set.parent().unwrap_or(std::path::Path::new(".")).to_path_buf();
+        let added = if w == 0 || h == 0 {
+            Err("no video yet".to_string())
+        } else {
+            capture::save_png_in(dir, "shot", &rgba, w, h).and_then(|p| {
+                let n = crate::store::add_to(&set, &p, &self.cap.style, self.frame_spec.clone())?;
+                Ok((p, n))
+            })
+        };
+        match added {
+            Ok((path, n)) => {
+                eprintln!("added to {} as shot {n}: {}", set.display(), path.display());
+                self.toast = Some(Toast {
+                    text: format!("ADDED AS SHOT {n} - SHOW"),
+                    since: Instant::now(),
+                    ttl: TOAST_SAVED,
+                    path: Some(path),
+                    url: None,
+                    edit_at: None,
+                });
+                self.refresh_overlay();
+            }
+            Err(e) => {
+                eprintln!("could not add the screenshot to the store set: {e}");
+                self.show_toast("STORE SET FAILED");
             }
         }
     }
@@ -2238,6 +2347,9 @@ impl ApplicationHandler<UserEvent> for App {
 
     fn exiting(&mut self, _el: &ActiveEventLoop) {
         self.stop_recording();
+        if let Err(e) = crate::demo::disable() {
+            eprintln!("could not turn off the clean status bar: {e}");
+        }
     }
 
     fn user_event(&mut self, el: &ActiveEventLoop, event: UserEvent) {

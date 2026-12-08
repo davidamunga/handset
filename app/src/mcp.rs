@@ -280,6 +280,20 @@ was ambiguous or wrong: look at the package named on the first line of phone_ui.
             build: |a| Ok(format!("open {}", need_str(a, "app")?)),
         },
         Tool {
+            name: "phone_clean_status_bar",
+            title: "Clean status bar",
+            description: "Show a clean status bar for screenshots (Android's demo mode: 9:41, full battery and signal, \
+no notification icons), or turn it off. Handset turns it off again when it stops. Android only.",
+            schema: schema([("on", bool_p("true to clean the status bar, false to put it back."))], &["on"]),
+            read_only: false,
+            kind: Kind::Text,
+            build: |a| match a.get("on").and_then(Json::as_bool) {
+                Some(true) => Ok("demo-mode on".into()),
+                Some(false) => Ok("demo-mode off".into()),
+                None => Err("on must be true or false".into()),
+            },
+        },
+        Tool {
             name: "phone_notifications",
             title: "Notification shade",
             description: "Pull the notification shade down, or close it.",
@@ -630,7 +644,7 @@ mod tests {
     }
 
     /// Every tool, with arguments, and the control-socket request it must make. A tool without a row fails.
-    const CASES: [(&str, &str, &str); 17] = [
+    const CASES: [(&str, &str, &str); 19] = [
         ("phone_info", "{}", "info"),
         ("phone_ui", "{}", "ui"),
         ("phone_screenshot", "{}", "screenshot"),
@@ -643,6 +657,8 @@ mod tests {
         ("phone_type", r#"{"text":"hello, world"}"#, "type hello, world"),
         ("phone_key", r#"{"key":"back"}"#, "key back"),
         ("phone_rotate", "{}", "rotate"),
+        ("phone_clean_status_bar", r#"{"on":true}"#, "demo-mode on"),
+        ("phone_clean_status_bar", r#"{"on":false}"#, "demo-mode off"),
         ("phone_open", r#"{"app":"?Settings"}"#, "open ?Settings"),
         ("phone_notifications", r#"{"action":"open"}"#, "notifications"),
         ("phone_notifications", r#"{"action":"close"}"#, "collapse"),

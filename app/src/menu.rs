@@ -49,6 +49,10 @@ pub struct State {
     pub apps_loading: bool,
     /// Newest captures, for the Recent Captures submenu.
     pub recent: Vec<std::path::PathBuf>,
+    /// The phone shows a clean status bar (demo mode) for screenshots.
+    pub clean_bar: bool,
+    /// Screenshots go into a store set.
+    pub store_capture: bool,
 }
 
 #[cfg(target_os = "macos")]
@@ -269,6 +273,19 @@ pub fn build(s: &State) -> Vec<Entry> {
     menu.push(item("shot", "Take Screenshot").into());
     menu.push(item("rec", format!("{} Recording", if s.recording { "Stop" } else { "Start" })).into());
     menu.push(sub("Recent Captures", recent));
+    menu.push(sub(
+        "Store Screenshots",
+        vec![
+            // demo mode is Android's: an iPhone's status bar stays as it is
+            item("store:clean", if s.ios { "Clean Status Bar (Android only)" } else { "Clean Status Bar" })
+                .enabled(s.mirroring && !s.ios)
+                .checked(s.clean_bar)
+                .into(),
+            item("store:capture", "Capture into Store Set").checked(s.store_capture).into(),
+            Entry::Separator,
+            item("store:open", "Open Store Set\u{2026}").into(),
+        ],
+    ));
     menu.push(sub("Share", share));
     menu.push(sub("Recording", record));
     menu.push(Entry::Separator);

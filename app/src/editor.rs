@@ -1481,6 +1481,8 @@ impl eframe::App for Editor {
                 // remembers everything about the set instead
                 if self.store.is_some() {
                     self.track_store_changes();
+                    // a set can grow from outside (the live window capturing into it): look now and then
+                    ui.ctx().request_repaint_after(Duration::from_secs(1));
                 } else if self.style != self.snapshot {
                     if self.last_push.elapsed() > Duration::from_millis(400) {
                         self.history.push(self.snapshot.clone());

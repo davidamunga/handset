@@ -301,7 +301,18 @@ pub(crate) fn unique(dir: PathBuf, stem: &str, ext: &str) -> PathBuf {
 }
 
 pub fn save_png(rgba: &[u8], w: u32, h: u32) -> Result<PathBuf, String> {
-    let path = unique(out_dir(&["Pictures"]), &format!("handset-{}", timestamp()), "png");
+    save_png_in(out_dir(&["Pictures"]), "handset", rgba, w, h)
+}
+
+/// Where captures are saved (`~/Pictures/handset` on a Mac).
+pub fn pictures_dir() -> PathBuf {
+    dir_path(&["Pictures"])
+}
+
+/// A PNG named `<stem>-<time>.png` in `dir`, made if missing.
+pub fn save_png_in(dir: PathBuf, stem: &str, rgba: &[u8], w: u32, h: u32) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let path = unique(dir, &format!("{stem}-{}", timestamp()), "png");
     let file = std::fs::File::create(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut enc = png::Encoder::new(BufWriter::new(file), w, h);
     enc.set_color(png::ColorType::Rgba);

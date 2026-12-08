@@ -23,6 +23,7 @@ small native Rust app that implements the desktop side of the scrcpy protocol an
 | `helper/` | The Java helper that describes the screen quickly on the phone; `helper/build.sh` builds `app/assets/handset-helper.jar` (`docs/runbooks/rebuild-helper.md`) |
 | `app/src/app.rs` | winit window, input, toolbar, toast, menu events, recording timer |
 | `app/src/control.rs` | Control messages sent to the phone (touch, scroll, keys, text, rotate) |
+| `app/src/demo.rs` | The clean status bar (Android's demo mode) for screenshots, with what the phone had before kept in a marker file so it is always put back |
 | `app/src/frame.rs`, `overlay.rs`, `toolbar.rs` | Bezel loading, bitmap-font pills, toolbar icons |
 | `app/src/audio.rs`, `capture.rs` | Raw PCM audio and playback; screenshots and ffmpeg recording |
 | `app/src/ios.rs` | `--ios` (macOS): an iPhone or iPad over USB through AVFoundation screen capture, video and audio, view only |

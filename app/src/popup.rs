@@ -841,6 +841,8 @@ mod tests {
             ],
             apps_loading: false,
             recent: vec![std::path::PathBuf::from("/tmp/handset-2026.png")],
+            clean_bar: false,
+            store_capture: false,
         }
     }
 
@@ -889,6 +891,9 @@ mod tests {
             "rotate",
             "sync",
             "share:start",
+            "store:clean",
+            "store:capture",
+            "store:open",
             "toolbar",
             "touches",
             "zoom:in",
