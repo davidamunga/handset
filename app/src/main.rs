@@ -39,9 +39,11 @@ mod share_audio;
 mod share_input;
 mod shortcuts;
 mod shortcuts_ui;
+mod store;
 mod stream;
 mod style;
 mod tap;
+mod text;
 mod tilt;
 mod toolbar;
 mod tools;
@@ -62,6 +64,9 @@ fn usage() -> ! {
          \x20      handset --pair <ip:port> <code>\n\
          \x20      handset --restyle <png|mp4|gif> [--style <look name|style>]\n\
          \x20      handset --edit [png|mp4|gif]\n\
+         \x20      handset --store [store.json | png...]   (screenshots for the App Store and Google Play)\n\
+         \x20      handset --store-add <png>   (add a screenshot to the set in its folder)\n\
+         \x20      handset --store-export <store.json> [--out <folder>]\n\
          \x20      handset --verify-release <folder>\n\
          \x20      handset ctl <command>   (drive a running Handset started with --ctl; `handset ctl help`)\n\
          \x20      handset mcp              (the same as tools for an AI agent, over MCP; see docs/agents.md)\n\
@@ -109,6 +114,8 @@ fn main() {
     cap.auto_style = saved.get_bool("auto-style").unwrap_or(cap.auto_style);
     let mut restyle: Option<String> = None;
     let mut edit: Option<String> = None;
+    let mut store_set: Option<Vec<String>> = None;
+    let mut store_add: Option<String> = None;
     let mut mute = saved.get_bool("mute").unwrap_or(false);
     let mut record_for: Option<f32> = None;
     let mut connect: Option<String> = None;
@@ -124,7 +131,7 @@ fn main() {
     let mut ctl = saved.get_bool("ctl").unwrap_or(false);
     // no arguments: use the saved defaults (and `--audio` inside the app bundle)
     let given: Vec<String> = std::env::args().skip(1).collect();
-    let mut args = if given.is_empty() { tools::default_args() } else { given }.into_iter();
+    let mut args = if given.is_empty() { tools::default_args() } else { given }.into_iter().peekable();
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frame" => {
@@ -144,6 +151,24 @@ fn main() {
             }
             "--style-captures" => cap.auto_style = true,
             "--edit" => edit = Some(args.next().unwrap_or_default()),
+            "--store" => {
+                // a set file, or pictures to start a set with; none: ask
+                let mut files = Vec::new();
+                while let Some(f) = args.next_if(|a| !a.starts_with('-')) {
+                    files.push(f);
+                }
+                store_set = Some(files);
+            }
+            "--store-add" => store_add = Some(args.next().unwrap_or_else(|| usage())),
+            "--store-export" => {
+                let file = args.next().unwrap_or_else(|| usage());
+                let out = match args.next().as_deref() {
+                    None => None,
+                    Some("--out") => Some(args.next().unwrap_or_else(|| usage())),
+                    Some(_) => usage(),
+                };
+                std::process::exit(store::run_export(file.as_ref(), out.as_deref().map(std::path::Path::new)));
+            }
             "--shortcuts" => {
                 if let Err(e) = shortcuts_ui::run() {
                     tools::die(&e);
@@ -193,6 +218,31 @@ fn main() {
         }
     }
 
+    if let Some(png) = store_add {
+        // from the menu or the editor: the picture joins the set in its folder
+        let opened = store::add_to_set(png.as_ref(), &cap.style, frame_spec.clone())
+            .and_then(|file| editor::run_store(vec![file], cap.style.clone(), frame_spec.clone()));
+        if let Err(e) = opened {
+            tools::die(&e);
+        }
+        return;
+    }
+    if let Some(files) = store_set {
+        let files: Vec<std::path::PathBuf> = if files.is_empty() {
+            let picked = rfd::FileDialog::new()
+                .set_title("Choose screenshots, or a store set")
+                .add_filter("Screenshots or a set", &["png", "json"])
+                .pick_files();
+            let Some(picked) = picked else { return };
+            picked
+        } else {
+            files.into_iter().map(Into::into).collect()
+        };
+        if let Err(e) = editor::run_store(files, cap.style.clone(), frame_spec.clone()) {
+            tools::die(&e);
+        }
+        return;
+    }
     if let Some(file) = edit {
         // no file given: ask for one
         let file = if file.is_empty() {

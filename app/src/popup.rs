@@ -2,10 +2,9 @@
 //! native menu. Everything here is in window pixels; the panels are rasterized on the CPU and drawn as
 //! window-only layers, so screenshots and recordings never contain them.
 
-use crate::connect::{Weight, font, measure};
 use crate::menu::Entry;
 use crate::overlay::Pill;
-use ab_glyph::{Font, PxScale, ScaleFont, point};
+use crate::text::{self, Weight, measure};
 
 // Sizes in points; multiplied by the window's scale factor.
 const TEXT: f32 = 13.0;
@@ -599,25 +598,8 @@ impl Canvas {
 
     /// One line of Inter at `px`, its capitals centred on `mid`.
     fn text(&mut self, x: f32, mid: f32, px: f32, c: [u8; 3], text: &str) {
-        let f = font(Weight::Regular);
-        let scaled = f.as_scaled(PxScale::from(px));
         let baseline = (mid + px * 0.727 / 2.0).round();
-        let mut caret = x;
-        let mut prev = None;
-        for ch in text.chars() {
-            let id = scaled.glyph_id(ch);
-            if let Some(p) = prev {
-                caret += scaled.kern(p, id);
-            }
-            if let Some(outline) =
-                f.outline_glyph(id.with_scale_and_position(PxScale::from(px), point(caret, baseline)))
-            {
-                let b = outline.px_bounds();
-                outline.draw(|gx, gy, a| self.blend(b.min.x as i64 + gx as i64, b.min.y as i64 + gy as i64, c, 255, a));
-            }
-            caret += scaled.h_advance(id);
-            prev = Some(id);
-        }
+        text::glyphs(Weight::Regular, px, x, baseline, text, |gx, gy, a| self.blend(gx, gy, c, 255, a));
     }
 }
 
@@ -625,6 +607,8 @@ impl Canvas {
 mod tests {
     use super::*;
     use crate::menu::{self, Item};
+    use crate::text::font;
+    use ab_glyph::Font;
 
     fn it(id: &str, label: &str) -> Entry {
         Entry::Item(Item { id: Some(id.into()), label: label.into(), shortcut: None, enabled: true, check: None })
@@ -929,6 +913,7 @@ mod tests {
                 "app:",
                 "recent:open:",
                 "recent:edit:",
+                "recent:store:",
                 "recent:style:",
                 "recent:reveal:",
                 "recent:copy:",
