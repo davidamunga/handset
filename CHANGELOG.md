@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18.0
+
+### Minor Changes
+
+- [#187](https://github.com/davidamunga/handset/pull/187) [`2438355`](https://github.com/davidamunga/handset/commit/24383556c237ca6d364ad316cb9c81b2d2ceb494) - Capture straight into a store screenshot set. **Store Screenshots > Capture into Store Set** (or `--store-capture store.json`) saves each screenshot as the phone's bare screen and adds it to the set, and an open editor picks up the new shots. **Clean Status Bar** shows 9:41, a full battery and no notification icons on Android, and is always turned off again when you stop, disconnect or quit; scripts and agents can use it with `handset ctl demo-mode on|off` or the `phone_clean_status_bar` tool.
+
+- [#186](https://github.com/davidamunga/handset/pull/186) [`67ead70`](https://github.com/davidamunga/handset/commit/67ead70b74488db564d52db7db68352cf3418efc) - Make screenshots for the App Store and Google Play. `handset --store a.png b.png` (or **Recent Captures > Add to Store Set...**) opens the editor on a set: a caption on each shot, one look and one device frame across the set, and a preview at each store's exact size. The editor checks the set as you work (shot count, file size, caption length, readable text, enlargement, frames). Export writes RGB PNGs per store and size, and `handset --store-export store.json` does the same with no window. See `docs/store-screenshots.md`.
+
 ## 0.17.0
 
 ### Minor Changes
