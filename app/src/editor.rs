@@ -8,7 +8,7 @@
 
 use crate::presets::{self, Preset};
 use crate::restyle;
-use crate::style::{ASPECTS, Aspect, Background, GRADIENTS, Img, Layout, Style, WALLPAPERS};
+use crate::style::{ASPECTS, Aspect, Background, GRADIENTS, Img, Layout, Style, WALLPAPERS, downscale};
 use crate::trim::{self, Trim};
 use eframe::egui;
 use std::io::Read;
@@ -124,36 +124,6 @@ fn preview_size(w: u32, h: u32) -> (u32, u32) {
 fn thumb_size(w: u32, h: u32) -> (u32, u32) {
     let f = 180.0 / w.max(h).max(1) as f32;
     (((w as f32 * f).round() as u32).max(1), ((h as f32 * f).round() as u32).max(1))
-}
-
-fn downscale(src: &Img, (w, h): (u32, u32)) -> Img {
-    if (w, h) == (src.w, src.h) {
-        return Img { w, h, rgba: src.rgba.clone() };
-    }
-    let (fx, fy) = (src.w as f32 / w as f32, src.h as f32 / h as f32);
-    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            // average the source pixels under this one (premultiplied, so transparent edges do not bleed black)
-            let (x0, x1) = ((x as f32 * fx) as u32, (((x + 1) as f32 * fx) as u32).clamp(1, src.w));
-            let (y0, y1) = ((y as f32 * fy) as u32, (((y + 1) as f32 * fy) as u32).clamp(1, src.h));
-            let (mut acc, mut n) = ([0.0f32; 4], 0.0);
-            for sy in y0..y1.max(y0 + 1).min(src.h) {
-                for sx in x0..x1.max(x0 + 1).min(src.w) {
-                    let p = &src.rgba[((sy * src.w + sx) * 4) as usize..][..4];
-                    let a = p[3] as f32 / 255.0;
-                    acc[0] += p[0] as f32 * a;
-                    acc[1] += p[1] as f32 * a;
-                    acc[2] += p[2] as f32 * a;
-                    acc[3] += a;
-                    n += 1.0;
-                }
-            }
-            let c = |v: f32| if acc[3] > 0.0 { (v / acc[3]).round() as u8 } else { 0 };
-            rgba.extend_from_slice(&[c(acc[0]), c(acc[1]), c(acc[2]), (acc[3] / n * 255.0).round() as u8]);
-        }
-    }
-    Img { w, h, rgba }
 }
 
 // ---- playback -------------------------------------------------------------------------------------

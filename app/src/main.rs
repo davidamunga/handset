@@ -39,6 +39,7 @@ mod share_audio;
 mod share_input;
 mod shortcuts;
 mod shortcuts_ui;
+mod store;
 mod stream;
 mod style;
 mod tap;

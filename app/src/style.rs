@@ -178,6 +178,7 @@ pub fn palette_json() -> String {
     )
 }
 
+#[derive(Clone)]
 pub struct Img {
     pub w: u32,
     pub h: u32,
@@ -195,6 +196,9 @@ pub struct Layout {
     pub h: u32,
     /// Corner radius in output pixels.
     pub radius: f32,
+    /// Where this output sits in a wider background: its left edge and the background's full width. A
+    /// panorama of store screenshots shares one background cut into slices; otherwise `(0, out.0)`.
+    pub span: (u32, u32),
 }
 
 fn rgb(hex: u32) -> [f32; 3] {
@@ -253,6 +257,37 @@ fn image_at(img: &Img, x: u32, y: u32, ow: u32, oh: u32) -> [f32; 3] {
         let bot = px(x0, y1, k) * (1.0 - fx) + px(x1, y1, k) * fx;
         top * (1.0 - fy) + bot * fy
     })
+}
+
+/// Shrink a picture by averaging the pixels under each output pixel.
+pub fn downscale(src: &Img, (w, h): (u32, u32)) -> Img {
+    if (w, h) == (src.w, src.h) {
+        return Img { w, h, rgba: src.rgba.clone() };
+    }
+    let (fx, fy) = (src.w as f32 / w as f32, src.h as f32 / h as f32);
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            // average the source pixels under this one (premultiplied, so transparent edges do not bleed black)
+            let (x0, x1) = ((x as f32 * fx) as u32, (((x + 1) as f32 * fx) as u32).clamp(1, src.w));
+            let (y0, y1) = ((y as f32 * fy) as u32, (((y + 1) as f32 * fy) as u32).clamp(1, src.h));
+            let (mut acc, mut n) = ([0.0f32; 4], 0.0);
+            for sy in y0..y1.max(y0 + 1).min(src.h) {
+                for sx in x0..x1.max(x0 + 1).min(src.w) {
+                    let p = &src.rgba[((sy * src.w + sx) * 4) as usize..][..4];
+                    let a = p[3] as f32 / 255.0;
+                    acc[0] += p[0] as f32 * a;
+                    acc[1] += p[1] as f32 * a;
+                    acc[2] += p[2] as f32 * a;
+                    acc[3] += a;
+                    n += 1.0;
+                }
+            }
+            let c = |v: f32| if acc[3] > 0.0 { (v / acc[3]).round() as u8 } else { 0 };
+            rgba.extend_from_slice(&[c(acc[0]), c(acc[1]), c(acc[2]), (acc[3] / n * 255.0).round() as u8]);
+        }
+    }
+    Img { w, h, rgba }
 }
 
 /// Coverage (0..=1, anti-aliased) of a rounded rectangle at pixel `(x, y)`.
@@ -389,6 +424,7 @@ impl Style {
             h: ch,
             // a tilted picture has its corners rounded before it is turned, see `Style::tilted`
             radius: if self.tilt.is_flat() { self.radius_px((cw, ch)) } else { 0.0 },
+            span: (0, w),
         }
     }
 
@@ -405,25 +441,27 @@ impl Style {
     /// `silhouette` is the capture itself, when its own transparency should shape the shadow.
     pub fn backdrop(&self, l: &Layout, silhouette: Option<&Img>, image: Option<&Img>) -> Vec<u8> {
         let (ow, oh) = l.out;
+        let (off, full) = l.span;
         let mut buf = vec![0u8; (ow * oh * 4) as usize];
-        let aspect = ow as f32 / oh as f32;
+        let aspect = full as f32 / oh as f32;
         let bg = &self.background;
         if *bg != Background::None {
             par_rows(&mut buf, ow, |y, row| {
                 for x in 0..ow {
-                    let (u, v) = ((x as f32 + 0.5) / ow as f32, (y as f32 + 0.5) / oh as f32);
+                    let gx = x + off;
+                    let (u, v) = ((gx as f32 + 0.5) / full as f32, (y as f32 + 0.5) / oh as f32);
                     let c = match bg {
                         Background::None => unreachable!(),
                         Background::Color(c) => c.map(f32::from),
                         Background::Gradient(i) => gradient_at(&GRADIENTS[*i], u, v, aspect),
                         Background::Wallpaper(i) => wallpaper_at(&WALLPAPERS[*i], u, v),
                         Background::Image(_) => match image {
-                            Some(img) => image_at(img, x, y, ow, oh),
+                            Some(img) => image_at(img, gx, y, full, oh),
                             None => DARK.map(f32::from),
                         },
                     };
                     // a little noise hides banding in smooth gradients
-                    let n = noise(x, y) - 0.5;
+                    let n = noise(gx, y) - 0.5;
                     let px = &mut row[(x * 4) as usize..(x * 4 + 4) as usize];
                     for k in 0..3 {
                         px[k] = (c[k] + n).round().clamp(0.0, 255.0) as u8;
