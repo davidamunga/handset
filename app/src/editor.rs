@@ -355,6 +355,9 @@ mod theme {
     pub fn knob() -> Color32 {
         pick(0xffffff, 0x2e3036)
     }
+    pub fn warning() -> Color32 {
+        pick(0xf2c46d, 0x9a6700)
+    }
     pub fn error() -> Color32 {
         pick(0xff8a80, 0xc5221a)
     }
@@ -1496,7 +1499,9 @@ impl eframe::App for Editor {
         }
         if self.store.is_some() {
             self.render_store(&ctx);
-            egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::bg())).show(ui, |ui| self.strip(ui));
+            egui::CentralPanel::default()
+                .frame(egui::Frame::new().fill(theme::bg()))
+                .show(ui, |ui| self.store_central(ui));
         } else {
             self.preview_panel(ui, &ctx);
         }

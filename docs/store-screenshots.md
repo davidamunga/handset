@@ -27,15 +27,18 @@ Store sets take screenshots only. Recordings are refused.
 
 ## The editor in store mode
 
+- **The preview** in the middle shows the selected shot large, at the shape of the store chosen above it.
+  The switch lists only the stores you export for.
 - **The strip** along the bottom shows every shot. Click a shot to select it, or drop more PNGs on the
-  window. **Add screenshots** opens a file picker.
+  window. **Add** opens a file picker. A dot on a shot means it has a problem: amber for a warning, red
+  for an error. Hover over the shot to read it. With many shots the strip scrolls.
 - **Screenshot i of n** has the caption (a title and a smaller line) for the selected shot, buttons to
   move it left or right, and **Remove**.
 - **Caption and phone** puts the caption above or below the phone. **Run off the edge** lets the phone
   go past the canvas edge, away from the caption (tilt is off while it does). **One background** spreads
   one background across the whole set, so the shots join side by side. **Frame** is the device frame drawn
   around each screen.
-- **Stores** chooses the size shown in the preview and the sizes to export.
+- **Export for**, above the Export button, chooses the stores and sizes to export.
 - The background, shadow, corner radius, tilt and saved looks work as in the single-file editor (see
   [styling.md](styling.md)).
 
@@ -59,7 +62,8 @@ on 8 December 2026. The stores change their rules, so compare again before you u
 
 ## Checks
 
-The editor checks the set while you work and shows the result above the Export button. The export does
+The editor checks the set while you work and shows the result above the Export button. Click a problem
+that names a shot to select that shot. The export does
 the same checks again on the full-size pictures.
 
 - **Errors** are things a store would reject: too few or too many shots, a file over the size limit, or

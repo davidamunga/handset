@@ -198,6 +198,12 @@ impl Editor {
         let image = self.image.as_ref();
         let Some(st) = self.store.as_mut() else { return };
         st.set.style = self.style.clone();
+        // the previewed store is one being exported, when there is one
+        if !st.set.targets.iter().any(|id| id == st.preview)
+            && let Some(t) = st.set.targets.first().and_then(|id| store::target(id))
+        {
+            st.preview = t.id;
+        }
         let key = (st.set.clone(), st.preview, image.map(|(p, _)| p.clone()));
         if st.drawn.as_ref() == Some(&key) {
             return;
@@ -243,7 +249,11 @@ impl Editor {
         }
         let mut issues: Vec<Issue> = missing
             .iter()
-            .map(|&i| Issue { level: Level::Error, shot: Some(i), text: format!("Shot {} can't be opened.", i + 1) })
+            .map(|&i| Issue {
+                level: Level::Error,
+                shot: Some(i),
+                text: format!("Shot {} can't be opened ({}).", i + 1, file_name(&st.set.shots[i].path)),
+            })
             .collect();
         issues.extend(store::validate(full, &checks).into_iter().filter(|i| i.shot.is_some() || missing.is_empty()));
         // the other stores' counts, which the preview does not show
@@ -318,7 +328,6 @@ impl Editor {
     pub(super) fn store_cards(&mut self, ui: &mut egui::Ui) {
         self.shot_card(ui);
         self.placement_card(ui);
-        self.stores_card(ui);
     }
 
     fn shot_card(&mut self, ui: &mut egui::Ui) {
@@ -411,33 +420,6 @@ impl Editor {
         });
     }
 
-    fn stores_card(&mut self, ui: &mut egui::Ui) {
-        let Some(st) = self.store.as_mut() else { return };
-        card(ui, |ui| {
-            section_title(ui, "STORES");
-            let labels: Vec<&str> = TARGETS.iter().map(short).collect();
-            let at = TARGETS.iter().position(|t| t.id == st.preview);
-            if let Some(i) = segmented(ui, "preview-target", &labels, at) {
-                st.preview = TARGETS[i].id;
-            }
-            ui.add_space(6.0);
-            ui.label(egui::RichText::new("Export for").color(theme::weak()));
-            for t in TARGETS {
-                let mut on = st.set.targets.iter().any(|id| id == t.id);
-                let label = format!("{} {}  \u{b7}  {} \u{d7} {}", t.store.name(), t.label, t.size.0, t.size.1);
-                if ui.checkbox(&mut on, label).changed() {
-                    if on {
-                        st.set.targets.push(t.id.to_string());
-                        // keep the stores' order, whatever order they were ticked in
-                        st.set.targets.sort_by_key(|id| TARGETS.iter().position(|x| x.id == id));
-                    } else {
-                        st.set.targets.retain(|id| id != t.id);
-                    }
-                }
-            }
-        });
-    }
-
     /// What the previewed store would say, the export, and where the set is saved.
     pub(super) fn store_status(&mut self, ui: &mut egui::Ui) {
         let Some(st) = self.store.as_mut() else { return };
@@ -454,6 +436,8 @@ impl Editor {
         if let Some(e) = &st.error {
             ui.colored_label(theme::error(), e);
         }
+        export_for(ui, &mut st.set.targets);
+        ui.add_space(6.0);
         let shown = 4;
         let preview = store::target(st.preview).map_or("", |t| short(t));
         if st.issues.is_empty() {
@@ -461,7 +445,19 @@ impl Editor {
         }
         for issue in st.issues.iter().take(shown) {
             let colour = if issue.level == Level::Error { theme::error() } else { theme::weak() };
-            ui.add(egui::Label::new(egui::RichText::new(&issue.text).size(11.5).color(colour)).wrap());
+            let text = egui::RichText::new(&issue.text).size(11.5).color(colour);
+            match issue.shot {
+                // a shot's issue is a link to that shot
+                Some(i) => {
+                    let resp = ui.add(egui::Label::new(text.underline()).wrap().sense(egui::Sense::click()));
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        st.selected = i;
+                    }
+                }
+                None => {
+                    ui.add(egui::Label::new(text).wrap());
+                }
+            }
         }
         if st.issues.len() > shown {
             let more = format!("and {} more", st.issues.len() - shown);
@@ -537,19 +533,81 @@ impl Editor {
         });
     }
 
+    /// The middle of the window: which store to preview, the selected shot large, and the whole set below.
+    pub(super) fn store_central(&mut self, ui: &mut egui::Ui) {
+        let Some(st) = self.store.as_mut() else { return };
+        let area = ui.max_rect();
+        let margin = 28.0;
+        let film_h = (area.height() * 0.22).clamp(130.0, 200.0);
+        let mut top = area.min.y + TOP;
+
+        // only the stores being exported; with none chosen, say where to choose
+        let chosen: Vec<&'static store::Target> = st.set.targets.iter().filter_map(|id| store::target(id)).collect();
+        let switch = egui::Rect::from_center_size(
+            egui::pos2(area.center().x, top + 17.0),
+            egui::vec2((chosen.len().max(1) as f32 * 110.0).min(area.width() - 2.0 * margin), 34.0),
+        );
+        if chosen.is_empty() {
+            ui.painter().text(
+                switch.center(),
+                egui::Align2::CENTER_CENTER,
+                "Choose a store under Export for",
+                egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                theme::weak(),
+            );
+        } else {
+            let labels: Vec<&str> = chosen.iter().map(|t| short(t)).collect();
+            let at = chosen.iter().position(|t| t.id == st.preview);
+            let picked = ui.scope_builder(egui::UiBuilder::new().max_rect(switch), |ui| {
+                segmented(ui, "preview-target", &labels, at)
+            });
+            if let Some(i) = picked.inner {
+                st.preview = chosen[i].id;
+            }
+        }
+        top += 34.0 + 14.0;
+
+        // the selected shot as large as fits, so captions can be read
+        let big = egui::Rect::from_min_max(
+            egui::pos2(area.min.x + margin, top),
+            egui::pos2(area.max.x - margin, area.max.y - film_h - 16.0),
+        );
+        let i = st.selected.min(st.set.shots.len().saturating_sub(1));
+        if let Some(tex) = st.textures.get(i).and_then(Option::as_ref) {
+            let size = tex.size_vec2();
+            let scale = (big.width() / size.x).min(big.height() / size.y).min(1.0);
+            let rect = egui::Rect::from_center_size(big.center(), size * scale);
+            egui::Image::new((tex.id(), rect.size())).corner_radius(10.0).paint_at(ui, rect);
+            ui.painter().rect_stroke(rect, 10.0, egui::Stroke::new(1.0, theme::line()), egui::StrokeKind::Outside);
+        } else if !st.set.shots.is_empty() {
+            let name = file_name(&st.set.shots[i].path);
+            ui.painter().text(
+                big.center(),
+                egui::Align2::CENTER_CENTER,
+                format!("Can't open {name}"),
+                egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                theme::error(),
+            );
+        }
+
+        let film = egui::Rect::from_min_max(egui::pos2(area.min.x, area.max.y - film_h), area.max);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(film), |ui| self.strip(ui));
+    }
+
     /// The set side by side at the previewed store's shape, with a tile to add more.
-    pub(super) fn strip(&mut self, ui: &mut egui::Ui) {
+    fn strip(&mut self, ui: &mut egui::Ui) {
         let Some(st) = self.store.as_mut() else { return };
         let Some(t) = store::target(st.preview) else { return };
         let area = ui.max_rect();
         let aspect = t.size.0 as f32 / t.size.1 as f32;
         let n = st.set.shots.len();
-        let (gap, margin, label_h) = (18.0, 28.0, 24.0);
-        let avail = egui::vec2(area.width() - 2.0 * margin, area.height() - TOP - label_h - 40.0);
+        let (gap, margin, label_h) = (12.0, 28.0, 20.0);
+        // room for the label and the scroll bar under the tiles
+        let avail = egui::vec2(area.width() - 2.0 * margin, area.height() - label_h - 16.0);
         let (tile, add_w, fits) = strip_layout(avail, aspect, n, gap);
         let total = n as f32 * (tile.x + gap) + add_w;
         let mut add = false;
-        ui.add_space(TOP + ((avail.y - tile.y) / 2.0).max(0.0));
+        let worst = shot_levels(&st.issues, n);
         let bar = if fits {
             egui::scroll_area::ScrollBarVisibility::AlwaysHidden
         } else {
@@ -578,7 +636,7 @@ impl Editor {
             ui.horizontal(|ui| {
                 ui.add_space(lead);
                 ui.spacing_mut().item_spacing.x = gap;
-                for i in 0..n {
+                for (i, worst) in worst.iter().enumerate() {
                     let (rect, resp) = ui.allocate_exact_size(tile + egui::vec2(0.0, label_h), egui::Sense::click());
                     let pic = egui::Rect::from_min_size(rect.min, tile);
                     match st.textures.get(i).and_then(Option::as_ref) {
@@ -587,12 +645,12 @@ impl Editor {
                         }
                         None => {
                             ui.painter().rect_filled(pic, 8.0, theme::card());
-                            let name = file_name(&st.set.shots[i].path);
-                            let font = egui::FontId::new(12.0, egui::FontFamily::Proportional);
+                            // the file's name is in the tooltip; the tile is too narrow for it
+                            let font = egui::FontId::new(11.0, egui::FontFamily::Proportional);
                             ui.painter().text(
                                 pic.center(),
                                 egui::Align2::CENTER_CENTER,
-                                format!("Can't open\n{name}"),
+                                "Can't\nopen",
                                 font,
                                 theme::error(),
                             );
@@ -605,6 +663,11 @@ impl Editor {
                         egui::Stroke::new(1.0, theme::line())
                     };
                     ui.painter().rect_stroke(pic, 8.0, stroke, egui::StrokeKind::Outside);
+                    if let Some(level) = *worst {
+                        let colour = if level == Level::Error { theme::error() } else { theme::warning() };
+                        let at = egui::pos2(pic.max.x - 9.0, pic.min.y + 9.0);
+                        ui.painter().circle(at, 5.0, colour, egui::Stroke::new(1.5, theme::bg()));
+                    }
                     ui.painter().text(
                         egui::pos2(pic.center().x, pic.max.y + label_h / 2.0 + 2.0),
                         egui::Align2::CENTER_CENTER,
@@ -612,6 +675,9 @@ impl Editor {
                         egui::FontId::new(12.0, egui::FontFamily::Proportional),
                         if on { theme::accent() } else { theme::weak() },
                     );
+                    let tip =
+                        st.issues.iter().filter(|x| x.shot == Some(i)).map(|x| x.text.as_str()).collect::<Vec<_>>();
+                    let resp = if tip.is_empty() { resp } else { resp.on_hover_text(tip.join("\n")) };
                     if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         st.selected = i;
                         // clicked, so already in view
@@ -629,14 +695,14 @@ impl Editor {
                     pic.center() - egui::vec2(0.0, 14.0),
                     egui::Align2::CENTER_CENTER,
                     "+",
-                    font(28.0),
+                    font(if tile.y < 160.0 { 22.0 } else { 28.0 }),
                     theme::weak(),
                 );
                 painter.text(
                     pic.center() + egui::vec2(0.0, 16.0),
                     egui::Align2::CENTER_CENTER,
                     if add_w < 110.0 { "Add" } else { "Add screenshots" },
-                    font(13.0),
+                    font(12.0),
                     theme::weak(),
                 );
                 add = resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
@@ -646,6 +712,63 @@ impl Editor {
             self.add_shots(files);
         }
     }
+}
+
+/// The stores to export for, as four toggles always in view above the Export button.
+fn export_for(ui: &mut egui::Ui, targets: &mut Vec<String>) {
+    ui.label(egui::RichText::new("EXPORT FOR").size(11.0).family(semibold()).color(theme::weak()));
+    let w = (ui.available_width() - 6.0) / 2.0;
+    for row in TARGETS.chunks(2) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for t in row {
+                let on = targets.iter().any(|id| id == t.id);
+                let label = format!("{}{}", if on { "\u{2713} " } else { "" }, short(t));
+                let (clicked, resp) = chip_with_response(ui, &label, egui::vec2(w, 28.0), on);
+                resp.on_hover_text(format!("{} {}, {} \u{d7} {} px", t.store.name(), t.label, t.size.0, t.size.1));
+                if clicked {
+                    if on {
+                        targets.retain(|id| id != t.id);
+                    } else {
+                        targets.push(t.id.to_string());
+                        // keep the stores' order, whatever order they were ticked in
+                        targets.sort_by_key(|id| TARGETS.iter().position(|x| x.id == id));
+                    }
+                }
+            }
+        });
+    }
+}
+
+/// `chip`, also handing back the response for a tooltip.
+fn chip_with_response(ui: &mut egui::Ui, label: &str, size: egui::Vec2, on: bool) -> (bool, egui::Response) {
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let fill = if on {
+        theme::accent_dim()
+    } else if resp.hovered() {
+        theme::card_hi()
+    } else {
+        theme::bg()
+    };
+    ui.painter().rect_filled(rect, 9.0, fill);
+    let color = if on { theme::accent() } else { theme::weak() };
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, label, egui::FontId::new(11.5, semibold()), color);
+    (resp.clicked(), resp)
+}
+
+/// The worst issue each shot has, for the dots on the strip.
+fn shot_levels(issues: &[Issue], n: usize) -> Vec<Option<Level>> {
+    let mut worst = vec![None; n];
+    for issue in issues {
+        if let Some(slot) = issue.shot.and_then(|i| worst.get_mut(i)) {
+            *slot = match (*slot, issue.level) {
+                (Some(Level::Error), _) | (_, Level::Error) => Some(Level::Error),
+                _ => Some(Level::Warning),
+            };
+        }
+    }
+    worst
 }
 
 /// The size of a shot's tile, the add tile's width, and whether everything fits in `avail` without
@@ -707,6 +830,19 @@ mod tests {
         let (tile, _, fits) = strip_layout(avail, play, 10, 18.0);
         assert!(!fits);
         assert_eq!(tile.y, 220.0);
+    }
+
+    #[test]
+    fn a_shot_shows_its_worst_issue() {
+        let issue = |level, shot| Issue { level, shot, text: String::new() };
+        let issues = [
+            issue(Level::Warning, Some(0)),
+            issue(Level::Error, Some(0)),
+            issue(Level::Warning, Some(2)),
+            issue(Level::Error, None),
+            issue(Level::Error, Some(9)),
+        ];
+        assert_eq!(shot_levels(&issues, 3), vec![Some(Level::Error), None, Some(Level::Warning)]);
     }
 
     #[test]
