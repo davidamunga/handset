@@ -1085,10 +1085,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("handset-store-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join(FILE_NAME);
+        // a path with no drive letter is not absolute on Windows
+        let elsewhere = if cfg!(windows) { r"C:\elsewhere\b.png" } else { "/elsewhere/b.png" };
         let set = Set {
             shots: vec![
                 Shot { path: dir.join("a.png"), caption: caption("Pay \"fast\"") },
-                Shot { path: "/elsewhere/b.png".into(), caption: Caption::default() },
+                Shot { path: elsewhere.into(), caption: Caption::default() },
             ],
             style: Style { background: Background::Wallpaper(0), padding: 0, ..Style::default() },
             frame: Some("obsidian".into()),
