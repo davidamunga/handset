@@ -1,6 +1,6 @@
 # Plan: store screenshot sets
 
-Status: phases 1 to 3 done; phase 4 items ship one at a time.
+Status: phases 1 to 3 done (PR #186); phase 4 next, then phase 5.
 
 Turn a few captures into screenshots ready for the App Store and Google Play: exact sizes, no alpha,
 a caption on each, one look across the set, written in a folder layout the stores and fastlane expect.
@@ -46,7 +46,7 @@ pub fn draw(img: &mut Img, x: f32, y: f32, weight: Weight, px: f32, color: [u8; 
 `connect.rs` and `popup.rs` import it. No behaviour change; its own commit.
 
 Limit: `ab_glyph` does no shaping and Inter covers Latin, Greek and Cyrillic only. Right-to-left
-scripts, CJK and Devanagari are out of scope until phase 4 (see there).
+scripts, CJK and Devanagari are out of scope until phase 5 (see there).
 
 ### `app/src/store.rs` (pixels only, no UI)
 
@@ -142,12 +142,94 @@ the window loses nothing.
   for CI and agents. Add a matching MCP tool and `handset ctl` command if agents should build sets from
   live captures.
 
-## Clean status bar (in the live app, not the editor)
+## Phase 4: fast, clean capture
+
+Two small changes that every set benefits from. Each ships on its own.
+
+### 4a. Clean status bar (in the live app, not the editor)
 
 Demo mode has to be on when the screenshot is taken, so it lives in the mirroring app: a menu toggle
-"Clean status bar" and `handset ctl demo-mode on|off`. It enables Android's system UI demo mode (9:41,
-full battery, full signal, no notifications) and **always turns it off again** when toggled off, on
-disconnect and on quit, per the rule that changes to the phone are restored.
+"Clean status bar", `handset ctl demo-mode on|off` and a matching MCP tool. It enables Android's system UI
+demo mode (9:41, full battery, full Wi-Fi and signal, no notifications) and **always turns it off again**:
+when toggled off, on disconnect and on quit, per the rule that changes to the phone are restored.
+
+- On: remember `settings get global sysui_demo_allowed`, set it to 1, then send the
+  `com.android.systemui.demo` broadcasts (`enter`, `clock 0941`, `battery 100 unplugged`, `network` full,
+  `notifications` hidden).
+- Off: send `exit` and put `sysui_demo_allowed` back to the remembered value.
+- If Handset is killed while demo mode is on, a marker file says so, and the next connection to that phone
+  turns it off.
+- In our Sunflower test the status bar showed real notification icons. This is the fix.
+- iOS (`--ios`) has no demo mode: the menu item is off there.
+
+### 4b. Capture straight into a set
+
+A menu toggle, "Capture into Store Set", and `--store-capture <store.json>`. While it is on, each
+screenshot (Cmd+S, the toolbar, `ctl screenshot` with `--into-set`) is also added to the set, and the
+toast says "ADDED AS SHOT 4".
+
+- The set is the one last opened in the editor, or `store.json` in the captures folder.
+- Turning it on also turns on the clean status bar, and turning it off restores it.
+- **Two writers:** the live app appends to `store.json` while the editor may have it open. The editor
+  checks the file's modified time about once a second, and when it changed from outside, reloads it and
+  keeps its own unsaved changes (shots added from outside are appended). Both write through the existing
+  temporary-file-then-rename `store::save`.
+
+## Phase 5: repeatable and in many languages
+
+Screenshots go stale with every release, and a listing in ten languages needs ten sets. Phase 5 makes a set
+something you re-run, not something you redo by hand.
+
+### 5a. Re-shoot recipes
+
+Each shot can keep the steps that reach its screen, in the `handset ctl` command language that agents
+already use:
+
+```json
+{"path": "02-avocado.png", "title": "Know what it needs",
+ "steps": ["open --fresh com.google.samples.apps.sunflower", "tap-text \"Plant list\"",
+           "tap-text Avocado", "wait-text \"Watering needs\" 10s"]}
+```
+
+- `handset --store-reshoot store.json` drives a Handset running with `--ctl`: for each shot with steps it
+  turns on the clean status bar, runs the steps, captures the screen over the shot's picture, then exports.
+  It stops at the first step that fails and names the shot and the step.
+- `open --fresh` (new) stops the app first, so each recipe starts from the same place.
+- Steps come from an agent (an MCP tool, `store_add_shot`, adds the current screen with the steps it used)
+  or are written by hand. Recording steps from clicks in the window can come later.
+- Afterwards the phone is put back: demo mode off, rotation as it was, the app that was in front.
+- Shots without steps are kept as they are, so a set can mix re-shot and hand-made pictures.
+
+### 5b. Captions per language
+
+- A set gets `locales` (`["en-US", "de-DE"]`), and each caption a translation per locale. The editor gets
+  a language switch above the preview, beside the store switch, and a check for captions with no
+  translation.
+- Re-shooting runs each recipe once per locale. Android 13 and later can set one app's language without
+  touching the system (`cmd locale set-app-locales <package> --locales de-DE`); it is put back afterwards.
+  On older phones, or apps that don't support per-app languages, the screens stay in one language and a
+  warning says so.
+- Export can write fastlane's layout (`--layout fastlane`): `fastlane/metadata/android/<locale>/images/phoneScreenshots/`
+  for `supply`, and `fastlane/screenshots/<locale>/` for `deliver`. Check both against fastlane's current
+  docs before building it.
+
+### 5c. Text for every script
+
+Captions in Chinese, Japanese, Korean, Arabic, Hebrew and Devanagari need shaping (`rustybuzz`) and
+fallback fonts. Noto fonts for all of them would add tens of MB to the app, so decide between bundling a
+few, downloading on first use, or using the system's fonts, and record the choice in an ADR.
+
+## Later
+
+Worth doing, not part of phases 4 and 5:
+
+- More layouts: two phones in one shot, a zoomed callout, an opening text-only panel, highlighted words.
+- Brand: your own font file, caption colour and alignment, a background per shot.
+- Sizes: Play's feature graphic (1024 × 500), Play's 7" and 10" tablets, Chromebook.
+- Upload through the App Store Connect and Play Developer APIs (store credentials need their own design and
+  ADR; fastlane's layout covers most of the need first).
+- Editor: drag to reorder, editing the caption on the large preview, ← → between shots.
+- App Previews and Play promo videos.
 
 ## Phases
 
@@ -156,7 +238,8 @@ disconnect and on quit, per the rule that changes to the phone are restored.
 | 1 | `text.rs` split; `store.rs` with `render`, `resize`, `phone_height`, `validate`; unit tests | Tests pass: exact size, no alpha, two-line wrap, upscale and contrast warnings, panorama slices line up, mixed devices share a phone height |
 | 2 | Editor store mode: strip, caption and targets cards, keyboard focus fix, whole-set undo, autosaved `store.json` | A three-shot set can be built, edited, closed and reopened with `--edit --store` |
 | 3 | Export with file-size fallback, validation in the UI, ways in (menu item, editor link, CLI, headless export), ADR 0051, changeset, `docs/store-screenshots.md`, AGENTS.md layout rows for `text.rs` and `store.rs` | Exported files pass every validation rule; the flow works from a Finder-launched app |
-| 4 | Each ships separately: Play feature graphic (1024×500); captions per language (Latin scripts first); fastlane folder layout; clean status bar in the live app; shaping (`rustybuzz`) and fallback fonts for other scripts | Per item |
+| 4 | Fast, clean capture: a clean status bar in the live app, and capturing straight into a set (see "Phase 4") | Four Play shots of a real app are captured into a set from the live window, with a clean status bar, and the phone is left as it was |
+| 5 | Repeatable and in many languages: re-shoot recipes, captions per language, fastlane's folder layout, text shaping (see "Phase 5") | A four-shot set re-shoots on a real phone in two languages with one command, and fastlane accepts the output in a dry run |
 
 ## Notes from phase 1
 
@@ -207,6 +290,6 @@ disconnect and on quit, per the rule that changes to the phone are restored.
 
 ## Known limits
 
-- Captions in right-to-left scripts, CJK and Devanagari render wrong until shaping lands in phase 4.
+- Captions in right-to-left scripts, CJK and Devanagari render wrong until shaping lands in phase 5.
 - Store sets are pictures only; App Preview and Play promo videos are not covered.
 - Target sizes must be checked against the stores' current rules before each release that changes them.
