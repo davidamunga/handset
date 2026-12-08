@@ -225,7 +225,7 @@ It should call `phone_ui`, or `phone_screenshot`, and describe your screen. If i
 
 ## The tools
 
-The agent gets fifteen tools, all starting with `phone_`.
+The agent gets sixteen tools, all starting with `phone_`.
 
 | Tool | What it does |
 |---|---|
@@ -243,6 +243,7 @@ The agent gets fifteen tools, all starting with `phone_`.
 | `phone_rotate` | Turn between portrait and landscape |
 | `phone_open` | Open an app by package name, or by name |
 | `phone_notifications` | Pull the notification shade down, or close it |
+| `phone_clean_status_bar` | Show 9:41, a full battery and signal, and no notification icons, for screenshots; Handset turns it off again when it stops |
 | `phone_wait` | Wait for some words to appear, or to disappear |
 
 Positions are pixels of the screenshot, so what the agent sees is what it taps. After each action the tools wait for the screen to settle before they look, so an agent does not need to add pauses. The tools that only look (`phone_info`, `phone_ui`, `phone_screenshot` and `phone_wait`) are marked read-only, so many agents can run them without asking you each time.

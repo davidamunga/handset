@@ -254,8 +254,12 @@ Your original is kept. Click **EDIT** on the toast after a capture is saved (or
 
 Turn screenshots into a set for the App Store and Google Play: a caption on each, one look and device frame
 across the set, at each store's exact size, checked as you work and exported as RGB PNGs. Run
-`handset --store a.png b.png`, or choose **Recent Captures > Add to Store Set...**. The guide is in
-[docs/store-screenshots.md](docs/store-screenshots.md).
+`handset --store a.png b.png`, or choose **Recent Captures > Add to Store Set...**.
+
+To take the shots from the live phone, choose **Store Screenshots > Capture into Store Set**: each
+screenshot then goes into the set as the next shot, and an open editor shows it at once. On Android this also
+turns on **Clean Status Bar** (9:41, full battery and signal, no notification icons), which Handset turns off
+again when you stop. The guide is in [docs/store-screenshots.md](docs/store-screenshots.md).
 
 ### Sharing in a browser
 
